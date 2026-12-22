@@ -433,6 +433,12 @@ defmodule SymphonyElixir.Config.Schema do
             settings.tracker.terminal_states || @linear_terminal_states
           }
 
+        "curriculum" ->
+          {
+            settings.tracker.active_states || ["ready", "in_progress"],
+            settings.tracker.terminal_states || ["passed", "needs_review", "disabled"]
+          }
+
         _ ->
           {settings.tracker.active_states, settings.tracker.terminal_states}
       end

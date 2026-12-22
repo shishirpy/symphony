@@ -4,7 +4,8 @@ defmodule SymphonyElixir.Workspace do
   """
 
   require Logger
-  alias SymphonyElixir.{Config, PathSafety, SSH}
+  alias SymphonyElixir.{Config, PathSafety, SSH, Tracker}
+  alias SymphonyElixir.Tracker.Issue
 
   @remote_workspace_marker "__SYMPHONY_WORKSPACE__"
 
@@ -20,7 +21,8 @@ defmodule SymphonyElixir.Workspace do
 
       with {:ok, workspace} <- workspace_path_for_issue(safe_id, worker_host),
            :ok <- validate_workspace_path(workspace, worker_host),
-           {:ok, workspace, created?} <- ensure_workspace(workspace, worker_host) do
+           {:ok, workspace, created?} <- ensure_workspace(workspace, worker_host),
+           :ok <- maybe_prepare_tracker_workspace(issue_or_identifier, workspace, created?, worker_host) do
         case maybe_run_after_create_hook(workspace, issue_context, created?, worker_host) do
           :ok ->
             {:ok, workspace}
@@ -36,6 +38,12 @@ defmodule SymphonyElixir.Workspace do
         {:error, error}
     end
   end
+
+  defp maybe_prepare_tracker_workspace(%Issue{} = issue, workspace, created?, worker_host) do
+    Tracker.prepare_workspace(issue, workspace, created?, worker_host)
+  end
+
+  defp maybe_prepare_tracker_workspace(_identifier, _workspace, _created?, _worker_host), do: :ok
 
   defp ensure_workspace(workspace, nil) do
     cond do

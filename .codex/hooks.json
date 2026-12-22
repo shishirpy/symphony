@@ -1,0 +1,17 @@
+{
+  "description": "Repository lifecycle hooks for durable wiki documentation.",
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$(git rev-parse --show-toplevel)/.codex/hooks/wiki_after_turn.py\"",
+            "timeout": 10,
+            "statusMessage": "Checking for durable wiki discoveries"
+          }
+        ]
+      }
+    ]
+  }
+}

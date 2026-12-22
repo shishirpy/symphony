@@ -1,0 +1,141 @@
+defmodule SymphonyElixir.CurriculumTest do
+  use SymphonyElixir.TestSupport
+
+  alias SymphonyElixir.Curriculum.{Adapter, Catalog, Verifier}
+
+  test "curriculum adapter unlocks prerequisites and recalls verified successful experience" do
+    root = Path.dirname(Workflow.workflow_file_path())
+    curriculum_dir = Path.join(root, "curriculum")
+    fixture_one = Path.join([curriculum_dir, "fixtures", "elixir-001"])
+    fixture_two = Path.join([curriculum_dir, "fixtures", "elixir-002"])
+    curriculum_path = Path.join(curriculum_dir, "curriculum.csv")
+    verifier_path = Path.join(curriculum_dir, "verifiers.yml")
+    state_path = Path.join(root, ".symphony/curriculum.db")
+    workspace_root = Path.join(root, "workspaces")
+
+    File.mkdir_p!(fixture_one)
+    File.mkdir_p!(fixture_two)
+    File.write!(Path.join(fixture_one, "starter.txt"), "first")
+    File.write!(Path.join(fixture_two, "starter.txt"), "second")
+
+    File.write!(
+      curriculum_path,
+      """
+      version,id,title,instructions,topic,difficulty,tags,prerequisites,fixture,verify,max_attempts,timeout_seconds,enabled
+      1,elixir-001,First task,Create solution.txt,otp,beginner,genserver,,fixtures/elixir-001,solution_exists,2,30,true
+      1,elixir-002,Second task,Use prior experience,otp,intermediate,genserver,elixir-001,fixtures/elixir-002,solution_exists,2,30,true
+      """
+    )
+
+    File.write!(
+      verifier_path,
+      """
+      version: 1
+      profiles:
+        solution_exists:
+          timeout_seconds: 10
+          checks:
+            - id: solution
+              command: ["sh", "-c", "test -f solution.txt"]
+              required: true
+      """
+    )
+
+    write_workflow_file!(Workflow.workflow_file_path(),
+      tracker_kind: "curriculum",
+      tracker_provider: %{
+        curriculum_path: "curriculum/curriculum.csv",
+        verifier_path: "curriculum/verifiers.yml",
+        state_path: ".symphony/curriculum.db"
+      },
+      tracker_active_states: ["ready", "in_progress"],
+      tracker_terminal_states: ["passed", "needs_review", "disabled"],
+      workspace_root: workspace_root
+    )
+
+    assert :ok = Config.validate!()
+    assert {:ok, [first]} = Adapter.fetch_issues_by_states(["ready"])
+    assert first.id == "elixir-001"
+    assert first.dispatchable
+
+    assert {:ok, []} = Adapter.fetch_issues_by_ids(["missing"])
+    assert {:ok, [second_locked]} = Adapter.fetch_issues_by_ids(["elixir-002"])
+    assert second_locked.state == "locked"
+    refute second_locked.dispatchable
+
+    assert {:ok, workspace} = Workspace.create_for_issue(first)
+    assert File.read!(Path.join(workspace, "starter.txt")) == "first"
+    assert :ok = Adapter.start_attempt(first, workspace)
+    File.write!(Path.join(workspace, "solution.txt"), "done")
+    assert :ok = Adapter.finish_attempt(first, workspace, :completed)
+
+    assert {:ok, [passed]} = Adapter.fetch_issues_by_states(["passed"])
+    assert passed.id == "elixir-001"
+    assert {:ok, [second]} = Adapter.fetch_issues_by_states(["ready"])
+    assert second.id == "elixir-002"
+    assert second.dispatchable
+    assert Adapter.prompt_context(second) =~ "First task"
+
+    assert {:ok, second_workspace} = Workspace.create_for_issue(second)
+    assert :ok = Adapter.start_attempt(second, second_workspace)
+    assert :ok = Adapter.finish_attempt(second, second_workspace, :completed)
+
+    assert {:ok, [retryable]} = Adapter.fetch_issues_by_states(["ready"])
+    assert retryable.id == "elixir-002"
+    assert Adapter.prompt_context(retryable) =~ "Previous attempt on this task"
+    assert Adapter.prompt_context(retryable) =~ "solution"
+    assert File.exists?(state_path)
+  end
+
+  test "catalog rejects unknown prerequisites and fixture escapes" do
+    root = Path.dirname(Workflow.workflow_file_path())
+    fixture = Path.join(root, "fixture")
+    File.mkdir_p!(fixture)
+    path = Path.join(root, "bad.csv")
+
+    File.write!(
+      path,
+      """
+      version,id,title,instructions,topic,difficulty,tags,prerequisites,fixture,verify,max_attempts,timeout_seconds,enabled
+      1,elixir-001,Task,Do it,language,beginner,,missing,fixture,basic,1,30,true
+      """
+    )
+
+    assert {:error, {:invalid_curriculum, ^path, {:unknown_prerequisites, [{"elixir-001", "missing"}]}}} =
+             Catalog.load(path)
+
+    File.write!(
+      path,
+      """
+      version,id,title,instructions,topic,difficulty,tags,prerequisites,fixture,verify,max_attempts,timeout_seconds,enabled
+      1,elixir-001,Task,Do it,language,beginner,,,../outside,basic,1,30,true
+      """
+    )
+
+    assert {:error, {:invalid_curriculum, ^path, {:row, 2, {:fixture_outside_curriculum_root, "../outside"}}}} =
+             Catalog.load(path)
+  end
+
+  test "verifier treats required failures as task failures" do
+    root = Path.dirname(Workflow.workflow_file_path())
+    profile_path = Path.join(root, "verifiers.yml")
+
+    File.write!(
+      profile_path,
+      """
+      version: 1
+      profiles:
+        fail:
+          checks:
+            - id: failing
+              command: ["sh", "-c", "printf failure; exit 1"]
+              required: true
+      """
+    )
+
+    assert {:ok, result} = Verifier.run("task", "fail", profile_path, root, 30)
+    refute result.passed
+    assert result.score == 0.0
+    assert result.feedback =~ "failure"
+  end
+end

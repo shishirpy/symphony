@@ -43,8 +43,15 @@ defmodule SymphonyElixir.AgentRunner do
         send_worker_runtime_info(codex_update_recipient, issue, worker_host, workspace)
 
         try do
-          with :ok <- Workspace.run_before_run_hook(workspace, issue, worker_host) do
-            run_codex_turns(workspace, issue, codex_update_recipient, opts, worker_host)
+          with :ok <- Tracker.start_attempt(issue, workspace),
+               :ok <- Workspace.run_before_run_hook(workspace, issue, worker_host) do
+            run_and_finish_attempt(
+              workspace,
+              issue,
+              codex_update_recipient,
+              opts,
+              worker_host
+            )
           end
         after
           Workspace.run_after_run_hook(workspace, issue, worker_host)
@@ -52,6 +59,24 @@ defmodule SymphonyElixir.AgentRunner do
 
       {:error, reason} ->
         {:error, reason}
+    end
+  end
+
+  defp run_and_finish_attempt(workspace, issue, recipient, opts, worker_host) do
+    case run_codex_turns(workspace, issue, recipient, opts, worker_host) do
+      :ok ->
+        case Tracker.finish_attempt(issue, workspace, :completed) do
+          :ok ->
+            :ok
+
+          {:error, reason} = error ->
+            Tracker.abort_attempt(issue, workspace, reason)
+            error
+        end
+
+      {:error, reason} = error ->
+        Tracker.abort_attempt(issue, workspace, reason)
+        error
     end
   end
 

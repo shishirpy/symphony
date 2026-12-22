@@ -206,6 +206,59 @@ codex:
 - `server.port` or CLI `--port` enables the optional Phoenix LiveView dashboard and JSON API at
   `/`, `/api/v1/state`, `/api/v1/<issue_identifier>`, and `/api/v1/refresh`.
 
+### Curriculum adapter
+
+Use `tracker.kind: curriculum` to run exercises from a versioned CSV catalog instead of an external
+issue tracker. Curriculum definitions are immutable input; task status, attempts, verifier results,
+and successful experiences are stored in a local SQLite database.
+
+```yaml
+tracker:
+  kind: curriculum
+  active_states: [ready, in_progress]
+  terminal_states: [passed, needs_review, disabled]
+  provider:
+    curriculum_path: ./curriculum/curriculum.csv
+    verifier_path: ./curriculum/verifiers.yml
+    state_path: ./.symphony/curriculum.db
+```
+
+The CSV contract requires `version`, `id`, `title`, `instructions`, `topic`, `difficulty`, `fixture`,
+and `verify`. Optional fields are `tags`, `prerequisites`, `max_attempts`, `timeout_seconds`, and
+`enabled`. Semicolons delimit values in `tags` and `prerequisites`.
+
+```csv
+version,id,title,instructions,topic,difficulty,tags,prerequisites,fixture,verify,max_attempts,timeout_seconds,enabled
+1,elixir-001,Implement recursive map,"Implement MyEnum.map/2 without Enum.map/2.",language,beginner,"recursion;lists",,fixtures/elixir-001,elixir_basic,3,900,true
+```
+
+Each fixture must be a directory relative to the CSV file. Symphony copies it into a newly created
+issue workspace before normal `after_create` hooks run. Remote SSH workers are not supported by the
+curriculum adapter in this initial implementation.
+
+`verify` names a profile in the verifier YAML. Commands are checked-in argument arrays rather than
+CSV-provided shell strings. A task passes only when every required check succeeds.
+
+```yaml
+version: 1
+profiles:
+  elixir_basic:
+    timeout_seconds: 180
+    checks:
+      - id: format
+        command: [mix, format, --check-formatted]
+        required: true
+      - id: test
+        command: [mix, test]
+        required: true
+```
+
+Prerequisite tasks remain `locked` until all prerequisites pass. Failed verification returns a task
+to `ready` until `max_attempts` is reached, after which it moves to `needs_review`. Successful
+attempts are stored as experiences. The latest failure for the same task and recent successes with
+matching topics or tags are added to later prompts. This provides verifier-grounded retry feedback
+and experience recall; automatic cross-task insight extraction is not yet implemented.
+
 ### Linear adapter profile
 
 - Config: use `tracker.kind: linear` with `tracker.provider.endpoint` (default

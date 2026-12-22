@@ -1,0 +1,14 @@
+version: 1
+profiles:
+  elixir_basic:
+    timeout_seconds: 180
+    checks:
+      - id: format
+        command: [mix, format, --check-formatted]
+        required: true
+      - id: compile
+        command: [mix, compile, --warnings-as-errors]
+        required: true
+      - id: test
+        command: [mix, test]
+        required: true

@@ -1,0 +1,175 @@
+<div id="orchestrator-flow">
+  <style>
+    #orchestrator-flow {
+      --edge: color-mix(in srgb, var(--foreground) 36%, var(--background));
+      --rule: color-mix(in srgb, var(--foreground) 18%, var(--background));
+      --poll: var(--viz-series-1);
+      --work: var(--viz-series-2);
+      --retry: var(--viz-series-3);
+      color: var(--foreground);
+      font-family: var(--font-sans, ui-sans-serif, system-ui, sans-serif);
+      padding: 8px 4px 4px;
+    }
+    #orchestrator-flow .flow-title { margin: 0 0 4px; font-size: 1.12rem; font-weight: 600; }
+    #orchestrator-flow .flow-subtitle { margin: 0 0 14px; color: var(--muted-foreground); }
+    #orchestrator-flow .flow-shell { display: grid; grid-template-columns: minmax(0, 1fr) 250px; gap: 14px; align-items: start; }
+    #orchestrator-flow .diagram { width: 100%; height: auto; display: block; }
+    #orchestrator-flow .node { cursor: default; }
+    #orchestrator-flow .node rect,
+    #orchestrator-flow .node path { fill: var(--background); stroke: var(--edge); stroke-width: 1.2; vector-effect: non-scaling-stroke; }
+    #orchestrator-flow .node.poll rect { stroke: var(--poll); }
+    #orchestrator-flow .node.work rect { stroke: var(--work); }
+    #orchestrator-flow .node.retry rect { stroke: var(--retry); }
+    #orchestrator-flow .node[aria-pressed="true"] rect { fill: color-mix(in srgb, var(--primary) 10%, var(--background)); stroke: var(--primary); stroke-width: 2; }
+    #orchestrator-flow .node text { fill: var(--foreground); font-size: 13px; pointer-events: none; }
+    #orchestrator-flow .node .small { fill: var(--muted-foreground); font-size: 11px; }
+    #orchestrator-flow .connector { fill: none; stroke: var(--edge); stroke-width: 1.35; vector-effect: non-scaling-stroke; marker-end: url(#orch-arrow); }
+    #orchestrator-flow .connector.poll { stroke: var(--poll); }
+    #orchestrator-flow .connector.work { stroke: var(--work); }
+    #orchestrator-flow .connector.retry { stroke: var(--retry); stroke-dasharray: 5 4; }
+    #orchestrator-flow .lane-label { fill: var(--muted-foreground); font-size: 10px; font-family: ui-monospace, monospace; }
+    #orchestrator-flow .detail { min-height: 186px; }
+    #orchestrator-flow .detail h3 { margin: 0 0 8px; font-size: 1rem; }
+    #orchestrator-flow .detail p { margin: 0 0 10px; line-height: 1.45; }
+    #orchestrator-flow .detail code { font-family: ui-monospace, monospace; font-size: .9em; }
+    #orchestrator-flow .detail .text-small { line-height: 1.45; }
+    #orchestrator-flow .legend { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 10px; color: var(--muted-foreground); font-size: 12px; }
+    #orchestrator-flow .legend span { display: inline-flex; gap: 6px; align-items: center; }
+    #orchestrator-flow .swatch { width: 18px; height: 2px; background: currentColor; }
+    #orchestrator-flow .swatch.retry { background: repeating-linear-gradient(90deg, currentColor 0 5px, transparent 5px 8px); }
+    @media (max-width: 700px) {
+      #orchestrator-flow .flow-shell { grid-template-columns: 1fr; }
+      #orchestrator-flow .detail { min-height: 0; }
+    }
+  </style>
+
+  <h2 class="flow-title">Orchestrator runtime workflow</h2>
+  <p class="flow-subtitle text-small">Select a stage to inspect its responsibility and result.</p>
+
+  <div class="flow-shell">
+    <svg class="diagram" viewBox="0 0 720 690" role="img" aria-label="Workflow of the Symphony orchestrator from startup through polling, dispatch, Codex execution, completion, blocking, and retry">
+      <defs>
+        <marker id="orch-arrow" orient="auto" markerUnits="userSpaceOnUse" refX="9" refY="5" markerWidth="10" markerHeight="10">
+          <path d="M1 1 L9 5 L1 9" fill="none" stroke="context-stroke" stroke-linecap="round" stroke-linejoin="round"/>
+        </marker>
+      </defs>
+
+      <text class="lane-label" x="24" y="24">POLL AND RECONCILE</text>
+      <text class="lane-label" x="24" y="310">AGENT LIFECYCLE</text>
+
+      <path class="connector poll" d="M360 78 V106"/>
+      <path class="connector poll" d="M360 164 V192"/>
+      <path class="connector poll" d="M360 250 V278"/>
+      <path class="connector work" d="M360 336 V364"/>
+      <path class="connector work" d="M360 422 V450"/>
+      <path class="connector work" d="M360 508 V536"/>
+      <path class="connector work" d="M310 594 C230 622 184 620 142 620"/>
+      <path class="connector retry" d="M410 594 C490 622 536 620 578 620"/>
+      <path class="connector retry" d="M578 670 C578 682 690 682 690 278 C690 250 632 221 570 221"/>
+      <path class="connector poll" d="M142 670 C142 684 28 684 28 135 C28 112 118 135 230 135"/>
+
+      <g class="node poll" role="button" aria-pressed="true" tabindex="0" data-key="init">
+        <rect x="230" y="28" width="260" height="50" rx="8"/>
+        <text x="360" y="50" text-anchor="middle">Initialize state</text>
+        <text class="small" x="360" y="67" text-anchor="middle">load config · clean terminal workspaces</text>
+      </g>
+
+      <g class="node poll" role="button" aria-pressed="false" tabindex="0" data-key="tick">
+        <rect x="230" y="106" width="260" height="58" rx="8"/>
+        <text x="360" y="130" text-anchor="middle">Tick starts poll cycle</text>
+        <text class="small" x="360" y="148" text-anchor="middle">refresh config · notify dashboard</text>
+      </g>
+
+      <g class="node poll" role="button" aria-pressed="false" tabindex="0" data-key="reconcile">
+        <rect x="150" y="192" width="420" height="58" rx="8"/>
+        <text x="360" y="216" text-anchor="middle">Fetch candidates and reconcile current work</text>
+        <text class="small" x="360" y="234" text-anchor="middle">running · blocked · stalled · terminal cleanup</text>
+      </g>
+
+      <g class="node poll" role="button" aria-pressed="false" tabindex="0" data-key="select">
+        <rect x="180" y="278" width="360" height="58" rx="8"/>
+        <text x="360" y="302" text-anchor="middle">Choose dispatchable issues</text>
+        <text class="small" x="360" y="320" text-anchor="middle">priority · labels · claims · capacity</text>
+      </g>
+
+      <g class="node work" role="button" aria-pressed="false" tabindex="0" data-key="dispatch">
+        <rect x="180" y="364" width="360" height="58" rx="8"/>
+        <text x="360" y="388" text-anchor="middle">Dispatch supervised task</text>
+        <text class="small" x="360" y="406" text-anchor="middle">select host · claim issue · monitor PID</text>
+      </g>
+
+      <g class="node work" role="button" aria-pressed="false" tabindex="0" data-key="run">
+        <rect x="150" y="450" width="420" height="58" rx="8"/>
+        <text x="360" y="474" text-anchor="middle">AgentRunner executes Codex turns</text>
+        <text class="small" x="360" y="492" text-anchor="middle">workspace · hooks · app-server · tracker refresh</text>
+      </g>
+
+      <g class="node work" role="button" aria-pressed="false" tabindex="0" data-key="outcome">
+        <rect x="230" y="536" width="260" height="58" rx="8"/>
+        <text x="360" y="560" text-anchor="middle">Worker outcome</text>
+        <text class="small" x="360" y="578" text-anchor="middle">normal · blocked · failed</text>
+      </g>
+
+      <g class="node poll" role="button" aria-pressed="false" tabindex="0" data-key="complete">
+        <rect x="42" y="620" width="200" height="50" rx="8"/>
+        <text x="142" y="642" text-anchor="middle">Release claim</text>
+        <text class="small" x="142" y="659" text-anchor="middle">return to polling</text>
+      </g>
+
+      <g class="node retry" role="button" aria-pressed="false" tabindex="0" data-key="retry">
+        <rect x="478" y="620" width="200" height="50" rx="8"/>
+        <text x="578" y="642" text-anchor="middle">Block or retry</text>
+        <text class="small" x="578" y="659" text-anchor="middle">retain metadata · backoff</text>
+      </g>
+    </svg>
+
+    <section class="card detail" aria-live="polite">
+      <h3 id="orch-detail-title">Initialize state</h3>
+      <p id="orch-detail-body">The GenServer reads validated runtime settings, initializes scheduling and usage state, cleans workspaces for terminal issues, and schedules an immediate tick.</p>
+      <p class="text-small text-muted" id="orch-detail-code"><code>init/1</code> → <code>schedule_tick(state, 0)</code></p>
+    </section>
+  </div>
+
+  <div class="legend" aria-label="Path legend">
+    <span style="color:var(--poll)"><i class="swatch" aria-hidden="true"></i> polling and reconciliation</span>
+    <span style="color:var(--work)"><i class="swatch" aria-hidden="true"></i> active worker path</span>
+    <span style="color:var(--retry)"><i class="swatch retry" aria-hidden="true"></i> blocked or retry path</span>
+  </div>
+
+  <script>
+    (() => {
+      const root = document.getElementById("orchestrator-flow");
+      const details = {
+        init: ["Initialize state", "The GenServer reads validated runtime settings, initializes scheduling and usage state, cleans workspaces for terminal issues, and schedules an immediate tick.", "init/1 → schedule_tick(state, 0)"],
+        tick: ["Start a poll cycle", "A tick reloads mutable configuration, marks the poll as active, updates the dashboard, and queues the actual poll work as a separate message.", "handle_info({:tick, token}, state) → :run_poll_cycle"],
+        reconcile: ["Fetch and reconcile", "The orchestrator fetches active candidates, refreshes running and blocked issues, terminates work that became ineligible, detects stalled sessions, and cleans terminal workspaces.", "maybe_dispatch/1 → reconcile_running_issues/1"],
+        select: ["Select candidates", "Candidates must be active, provider-dispatchable, label-routable, unclaimed, and within global, per-state, and per-host concurrency limits. Priority and creation time determine order.", "choose_issues/2 → should_dispatch_issue?/2"],
+        dispatch: ["Dispatch a task", "The orchestrator revalidates the issue, selects a local or SSH worker, starts AgentRunner under Task.Supervisor, monitors its PID, claims the issue, and records the running entry.", "dispatch_issue/4 → spawn_issue_on_worker_host/5"],
+        run: ["Run the agent", "AgentRunner creates the issue workspace, runs lifecycle hooks, starts Codex app-server, streams updates back to the orchestrator, and continues turns while the tracker issue remains active and routable.", "AgentRunner.run/3 → AppServer.run_turn/4"],
+        outcome: ["Handle the worker outcome", "A normal task exit releases the running entry. Input or approval requirements become blocked state. Crashes and recoverable failures schedule a retry with retained issue and worker metadata.", "handle_agent_down/5"],
+        complete: ["Return to polling", "The orchestrator records completion totals, removes the running entry and claim, and lets later poll cycles decide whether the tracker issue needs more work.", "complete_issue/2 → release_issue_claim/2"],
+        retry: ["Block or retry", "Blocked issues remain claimed until reconciliation observes a state change. Retriable failures use exponential backoff capped by configuration, then refresh the issue before dispatching again.", "schedule_issue_retry/4 → handle_retry_issue/4"]
+      };
+      const title = root.querySelector("#orch-detail-title");
+      const body = root.querySelector("#orch-detail-body");
+      const code = root.querySelector("#orch-detail-code code");
+      const nodes = [...root.querySelectorAll(".node")];
+      const select = (node) => {
+        nodes.forEach((item) => item.setAttribute("aria-pressed", item === node ? "true" : "false"));
+        const [nextTitle, nextBody, nextCode] = details[node.dataset.key];
+        title.textContent = nextTitle;
+        body.textContent = nextBody;
+        code.textContent = nextCode;
+      };
+      nodes.forEach((node) => {
+        node.addEventListener("click", () => select(node));
+        node.addEventListener("keydown", (event) => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            select(node);
+          }
+        });
+      });
+    })();
+  </script>
+</div>
