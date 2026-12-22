@@ -3,6 +3,23 @@ defmodule SymphonyElixir.CurriculumTest do
 
   alias SymphonyElixir.Curriculum.{Adapter, Catalog, Verifier}
 
+  test "checked-in tier-one curriculum is a runnable prerequisite chain" do
+    example_root = Path.expand("../../examples/curriculum", __DIR__)
+    curriculum_path = Path.join(example_root, "curriculum.csv")
+    verifier_path = Path.join(example_root, "verifiers.yml")
+
+    assert {:ok, tasks} = Catalog.load(curriculum_path)
+    assert Enum.map(tasks, & &1.id) == ~w(elixir-t1-001 elixir-t1-002 elixir-t1-003 elixir-t1-004)
+    assert Enum.all?(tasks, &(&1.difficulty == :beginner))
+    assert Enum.all?(tasks, &File.dir?(&1.fixture))
+    assert Enum.all?(tasks, &(&1.verifier == "elixir_basic"))
+
+    assert Enum.map(tasks, & &1.prerequisites) ==
+             [[], ["elixir-t1-001"], ["elixir-t1-002"], ["elixir-t1-003"]]
+
+    assert :ok = Verifier.validate_profile(verifier_path, "elixir_basic")
+  end
+
   test "curriculum adapter unlocks prerequisites and recalls verified successful experience" do
     root = Path.dirname(Workflow.workflow_file_path())
     curriculum_dir = Path.join(root, "curriculum")

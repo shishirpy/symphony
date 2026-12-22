@@ -6,7 +6,7 @@ Last verified: 2026-12-22
 
 ## Wiki pages
 
-- [Curriculum adapter implementation](curriculum-adapter-implementation.md) - Documents the shipped CSV curriculum, SQLite lifecycle state, objective verification, and experience recall path.
+- [Curriculum adapter implementation](curriculum-adapter-implementation.md) - Documents the shipped CSV curriculum, runnable tier-one example, SQLite lifecycle state, objective verification, and experience recall path.
 - [Curriculum and experiential learning contract proposal](curriculum-contract-proposal.md) - Proposes versioned CSV, verifier, state, attempt, experience, and insight contracts for review.
 - [End of turn wiki hook](end-of-turn-wiki-hook.md) - Explains how the guarded Codex `Stop` hook triggers conditional wiki maintenance after a turn.
 - [ExpeL Elixir curriculum agent architecture proposal](expel-elixir-curriculum-architecture-proposal.md) - Proposes how to adapt Symphony into a CSV-driven, ExpeL-inspired Elixir developer agent.

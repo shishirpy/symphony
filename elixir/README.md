@@ -259,6 +259,26 @@ attempts are stored as experiences. The latest failure for the same task and rec
 matching topics or tags are added to later prompts. This provides verifier-grounded retry feedback
 and experience recall; automatic cross-task insight extraction is not yet implemented.
 
+The checked-in example under `examples/curriculum/` contains four sequential T1 Elixir exercises
+covering map boundaries, recursion, `with`-based validation, and lazy cursor streams. From the
+`elixir/` directory, start the runnable example with:
+
+```bash
+mix compile
+mix symphony \
+  --i-understand-that-this-will-be-running-without-the-usual-guardrails \
+  ./examples/curriculum/WORKFLOW.md
+```
+
+Use `mise exec -- mix symphony ...` when using the repository's mise-managed Elixir toolchain. The
+Mix launcher is required for the curriculum adapter in a source checkout because it keeps Exqlite's
+native SQLite library available. The development escript produced by `mix build` does not package
+that native library; packaged Burrito releases do.
+
+The example stores its SQLite state and generated workspaces under
+`examples/curriculum/.symphony/`. Remove that directory when you intentionally want to restart the
+example from its first task.
+
 ### Linear adapter profile
 
 - Config: use `tracker.kind: linear` with `tracker.provider.endpoint` (default

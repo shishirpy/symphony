@@ -41,6 +41,34 @@ The CSV `verify` field names a profile in a version `1` YAML file. Each profile 
 
 Profile structure is validated during adapter configuration, while each referenced profile is validated for loaded tasks. The required-check failure path is exercised in `elixir/test/symphony_elixir/curriculum_test.exs`. Example contracts live in `elixir/examples/curriculum/curriculum.csv` and `elixir/examples/curriculum/verifiers.yml`.
 
+## Runnable tier-one example
+
+`elixir/examples/curriculum/` is the canonical end-to-end curriculum example. Its four dependency-free Mix fixtures form a prerequisite chain covering lookup boundary handling, recursive list mapping, validated `with` parsing, and cursor pagination with `Stream.resource/3`. Only `elixir-t1-001` is initially ready; each passing verifier result unlocks the next task (`elixir/examples/curriculum/curriculum.csv`, `elixir/examples/curriculum/fixtures/`).
+
+Run the example from a source checkout under `elixir/` with the Mix launcher:
+
+```sh
+mise exec -- mix symphony \
+  --i-understand-that-this-will-be-running-without-the-usual-guardrails \
+  ./examples/curriculum/WORKFLOW.md
+```
+
+`Mix.Tasks.Symphony` compiles the project and delegates its arguments to `SymphonyElixir.CLI`, so
+native dependencies remain available from their normal Mix build paths
+(`elixir/lib/mix/tasks/symphony.ex`). The long acknowledgement flag is mandatory:
+`SymphonyElixir.CLI.evaluate/2` rejects both default-workflow and explicit-workflow startup unless it
+is present (`elixir/lib/symphony_elixir/cli.ex`).
+
+Do not use the development escript produced by `mix build` for the curriculum adapter. That escript
+does not package Exqlite's native NIF; the first SQLite connection consequently fails with an
+undefined `Exqlite.Sqlite3NIF.open` call. The Mix launcher is the supported source-checkout path for
+curriculum runs. Packaged Burrito releases are a separate distribution path and are intended to
+embed the runtime and native dependencies (`elixir/mix.exs`).
+
+The example workflow keeps SQLite state and copied workspaces under `elixir/examples/curriculum/.symphony/`, limits execution to one agent so the chain advances in order, and initializes each copied fixture as a Git repository. The Git baseline is important because stored experiences otherwise cannot include a useful workspace diff. Remove the example `.symphony/` directory only when intentionally starting the curriculum from fresh state (`elixir/examples/curriculum/WORKFLOW.md`).
+
+All tasks use the `elixir_basic` verifier profile, which requires formatting, warnings-as-errors compilation, and the fixture's ExUnit suite. `test "checked-in tier-one curriculum is a runnable prerequisite chain"` validates that the checked-in catalog loads, all fixtures exist, all verifier profiles resolve, and the prerequisite chain is intact (`elixir/test/symphony_elixir/curriculum_test.exs`).
+
 ## Attempt lifecycle and completion
 
 Tracker optional callbacks bracket the existing runner:
