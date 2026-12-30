@@ -63,6 +63,7 @@ defmodule SymphonyElixir.CurriculumTest do
       tracker_provider: %{
         curriculum_path: "curriculum/curriculum.csv",
         verifier_path: "curriculum/verifiers.yml",
+        solutions_path: "solutions",
         state_path: ".symphony/curriculum.db"
       },
       tracker_active_states: ["ready", "in_progress"],
@@ -86,6 +87,9 @@ defmodule SymphonyElixir.CurriculumTest do
     File.write!(Path.join(workspace, "solution.txt"), "done")
     assert :ok = Adapter.finish_attempt(first, workspace, :completed)
 
+    assert [saved] = Path.wildcard(Path.join(root, "solutions/elixir-001/*/project/solution.txt"))
+    assert File.read!(saved) == "done"
+
     assert {:ok, [passed]} = Adapter.fetch_issues_by_states(["passed"])
     assert passed.id == "elixir-001"
     assert {:ok, [second]} = Adapter.fetch_issues_by_states(["ready"])
@@ -96,6 +100,9 @@ defmodule SymphonyElixir.CurriculumTest do
     assert {:ok, second_workspace} = Workspace.create_for_issue(second)
     assert :ok = Adapter.start_attempt(second, second_workspace)
     assert :ok = Adapter.finish_attempt(second, second_workspace, :completed)
+
+    assert [report] = Path.wildcard(Path.join(root, "solutions/elixir-002/*/verification.json"))
+    assert %{"passed" => false} = Jason.decode!(File.read!(report))
 
     assert {:ok, [retryable]} = Adapter.fetch_issues_by_states(["ready"])
     assert retryable.id == "elixir-002"

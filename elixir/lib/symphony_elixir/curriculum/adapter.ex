@@ -6,7 +6,7 @@ defmodule SymphonyElixir.Curriculum.Adapter do
   @behaviour SymphonyElixir.Tracker
 
   alias SymphonyElixir.Config
-  alias SymphonyElixir.Curriculum.{Catalog, Store, Task, Verifier}
+  alias SymphonyElixir.Curriculum.{Catalog, Review, Store, Task, Verifier}
   alias SymphonyElixir.Tracker.Issue
   alias SymphonyElixir.Workflow
 
@@ -83,6 +83,7 @@ defmodule SymphonyElixir.Curriculum.Adapter do
     with {:ok, task} <- task_by_id(id),
          {:ok, paths} <- paths(Config.settings!().tracker),
          {:ok, verifier_result} <- Verifier.run(task.id, task.verifier, paths.verifier_path, workspace, task.timeout_seconds),
+         :ok <- Review.archive(paths.solutions_path, task, workspace, verifier_result),
          :ok <- Store.finish_attempt(task, workspace, verifier_result) do
       :ok
     end
@@ -137,17 +138,25 @@ defmodule SymphonyElixir.Curriculum.Adapter do
   defp paths(tracker_settings) do
     provider = tracker_settings.provider || %{}
 
-    with {:ok, curriculum_path} <- required_path(provider, "curriculum_path"),
+    with {:ok, solutions_path} <- optional_solutions_path(provider),
+         {:ok, curriculum_path} <- required_path(provider, "curriculum_path"),
          {:ok, verifier_path} <- required_path(provider, "verifier_path"),
          {:ok, state_path} <- required_path(provider, "state_path") do
       {:ok,
        %{
          curriculum_path: expand_from_workflow(curriculum_path),
          verifier_path: expand_from_workflow(verifier_path),
-         state_path: expand_from_workflow(state_path)
+         state_path: expand_from_workflow(state_path),
+         solutions_path: solutions_path
        }}
     end
   end
+
+  defp optional_solutions_path(%{"solutions_path" => _} = provider) do
+    with {:ok, path} <- required_path(provider, "solutions_path"), do: {:ok, expand_from_workflow(path)}
+  end
+
+  defp optional_solutions_path(_provider), do: {:ok, nil}
 
   defp required_path(provider, key) do
     case provider[key] do

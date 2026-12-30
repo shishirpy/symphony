@@ -253,7 +253,7 @@ defmodule SymphonyElixir.Curriculum.Store do
   end
 
   defp finish_attempt_transaction(connection, task, workspace, result) do
-    now = DateTime.utc_now() |> DateTime.to_iso8601()
+    now = result.finished_at
 
     with {:ok, [[attempt_id]]} <- query(connection, "SELECT id FROM curriculum_attempts WHERE task_id = ?1 AND status = 'running' ORDER BY started_at DESC LIMIT 1", [task.id]),
          {:ok, [[attempt_count]]} <- query(connection, "SELECT attempt_count FROM curriculum_tasks WHERE task_id = ?1", [task.id]) do

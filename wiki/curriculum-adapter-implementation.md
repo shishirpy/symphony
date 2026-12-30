@@ -2,7 +2,7 @@
 
 This page explains the shipped CSV-backed curriculum workflow, including its validation, execution lifecycle, persistence, verification, and current learning boundary.
 
-Last verified: 2026-12-29
+Last verified: 2026-12-30
 
 ## Implemented architecture
 
@@ -71,11 +71,13 @@ All tasks use the `elixir_basic` verifier profile, which requires formatting, wa
 
 ## Reviewing solutions after workspace cleanup
 
-The example's `after_run` hook runs `python3 ../../../review.py capture` from the workspace after the runner records the outcome. For a passed or failed verification, `elixir/examples/curriculum/review.py` saves `project/`, `changes.diff` and `verification.json` under `elixir/examples/curriculum/solutions/<task>/<finish-time>/`. The script compares the copied project with the fixture, including staged and newly created files. It excludes `.git`, `_build`, `deps` and `.elixir_ls`. Agent errors have no verification experience to archive. Capture is best effort because `Workspace.run_after_run_hook/3` ignores hook failures (`elixir/lib/symphony_elixir/workspace.ex`).
+The example enables `tracker.provider.solutions_path: ./solutions` in `elixir/examples/curriculum/WORKFLOW.md`. Relative paths resolve from the workflow directory. Omit this setting to disable automatic archives. In `elixir/lib/symphony_elixir/curriculum/adapter.ex`, `Adapter.finish_attempt/3` calls `Review.archive/4` after verification and before `Store.finish_attempt/3`. Archive errors propagate to the runner's abort path and can consume a retry even if all checks passed.
 
-From `elixir/`, use `make curriculum-status` for current SQLite state and `make curriculum-review` for archived feedback and diffs. Stop Symphony before `make curriculum-reset`, which moves the runtime directory to `.symphony-backup-<timestamp>/` and leaves solutions intact (`elixir/Makefile`).
+For both passed and failed checks, `elixir/lib/symphony_elixir/curriculum/review.ex` saves `project/`, `changes.diff` and `verification.json` under `<solutions_path>/<task>/<finish-time>/`. It compares the copied workspace with the fixture, including staged and new files, excluding `.git`, `_build`, `deps` and `.elixir_ls`. Agent errors before verification produce no snapshot.
 
-For earlier runs, use `make curriculum-export` before resetting. It reconstructs missing snapshots from current fixtures and stored patches, marking them with `RECONSTRUCTED.txt`. Recovery is limited because `Curriculum.Store.workspace_diff/1` stores at most 20,000 characters of Git status and unstaged diff, omitting staged and untracked file contents.
+From `elixir/`, use `mix curriculum.status` for current SQLite state and `mix curriculum.review` for archived feedback and diffs. Stop Symphony before `mix curriculum.reset`, which moves the runtime directory to `.symphony-backup-<timestamp>/` and leaves solutions intact. These Mix tasks target the checked-in example layout under `examples/curriculum/` (`elixir/lib/mix/tasks/curriculum.*.ex`). The corresponding Make targets use a hyphen, as in `make curriculum-review` (`elixir/Makefile`).
+
+For earlier runs, use `mix curriculum.export` before resetting. It reconstructs missing snapshots from current fixtures and stored patches, marking them with `RECONSTRUCTED.txt`. Recovery is limited because `Curriculum.Store.workspace_diff/1` stores at most 20,000 characters of Git status and unstaged diff, omitting staged and untracked file contents.
 
 ## Attempt lifecycle and completion
 

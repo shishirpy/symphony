@@ -13,7 +13,7 @@ curriculum:
 	  ./examples/curriculum/WORKFLOW.md
 
 curriculum-status curriculum-review curriculum-export curriculum-reset:
-	python3 examples/curriculum/review.py $(@:curriculum-%=%)
+	$(MIX) $(@:curriculum-%=curriculum.%)
 
 setup:
 	$(MIX) setup

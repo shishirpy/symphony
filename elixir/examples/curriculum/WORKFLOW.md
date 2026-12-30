@@ -6,13 +6,13 @@ tracker:
   provider:
     curriculum_path: ./curriculum.csv
     verifier_path: ./verifiers.yml
+    solutions_path: ./solutions
     state_path: ./.symphony/curriculum.db
 polling:
   interval_ms: 1000
 workspace:
   root: ./.symphony/workspaces
 hooks:
-  after_run: python3 ../../../review.py capture
   after_create: |
     git init -q
     git add .

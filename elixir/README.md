@@ -276,7 +276,7 @@ native SQLite library available. The development escript produced by `mix build`
 that native library; packaged Burrito releases do.
 
 The example stores its SQLite state and generated workspaces under
-`examples/curriculum/.symphony/`. The example uses Python 3 and Git for solution review. From `elixir/` run
+`examples/curriculum/.symphony/`. The example uses native Mix tasks and Git for solution review. From `elixir/` run
 
 - `make curriculum-status` to see current states, attempt counts, scores and errors.
 - `make curriculum-review` to print saved diffs and verifier feedback across runs.
@@ -284,13 +284,14 @@ The example stores its SQLite state and generated workspaces under
 - `make curriculum-reset` **after stopping Symphony** to move runtime state and workspaces
   into a timestamped local backup. The next `make curriculum` starts fresh.
 
-The example's `after_run` hook saves each verified attempt, including failed verification,
+The example sets `tracker.provider.solutions_path: ./solutions` relative to the workflow.
+This optional setting saves each verified attempt, including failed verification,
 under `examples/curriculum/solutions/<task>/<timestamp>/`. Open `project/` for source,
 `changes.diff` for differences from the fixture, and `verification.json` for check results.
 The copy excludes Git metadata, build output, dependencies and ElixirLS caches. Archives
-survive reset and are ignored by Git. Hook failures are logged and do not block cleanup.
+survive reset and are ignored by Git. If saving fails, the runner records an agent error and the attempt counts toward the retry limit.
 For older runs, reconstructed projects use today's fixture and may lack staged or untracked
-changes. Export rejects potentially truncated diffs. Run `python3 examples/curriculum/test_review.py`
+changes. Export rejects potentially truncated diffs. Run `mix test test/symphony_elixir/curriculum_review_test.exs`
 to test capture, recovery and reset in a temporary directory.
 
 ### Linear adapter profile
