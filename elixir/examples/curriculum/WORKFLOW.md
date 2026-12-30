@@ -12,6 +12,7 @@ polling:
 workspace:
   root: ./.symphony/workspaces
 hooks:
+  after_run: python3 ../../../review.py capture
   after_create: |
     git init -q
     git add .

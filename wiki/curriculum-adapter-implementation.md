@@ -2,7 +2,7 @@
 
 This page explains the shipped CSV-backed curriculum workflow, including its validation, execution lifecycle, persistence, verification, and current learning boundary.
 
-Last verified: 2026-12-22
+Last verified: 2026-12-29
 
 ## Implemented architecture
 
@@ -65,9 +65,17 @@ undefined `Exqlite.Sqlite3NIF.open` call. The Mix launcher is the supported sour
 curriculum runs. Packaged Burrito releases are a separate distribution path and are intended to
 embed the runtime and native dependencies (`elixir/mix.exs`).
 
-The example workflow keeps SQLite state and copied workspaces under `elixir/examples/curriculum/.symphony/`, limits execution to one agent so the chain advances in order, and initializes each copied fixture as a Git repository. The Git baseline is important because stored experiences otherwise cannot include a useful workspace diff. Remove the example `.symphony/` directory only when intentionally starting the curriculum from fresh state (`elixir/examples/curriculum/WORKFLOW.md`).
+The example workflow keeps SQLite state and copied workspaces under `elixir/examples/curriculum/.symphony/`, limits execution to one agent so the chain advances in order, and initializes each copied fixture as a Git repository. The Git baseline is important because stored experiences otherwise cannot include a useful workspace diff. (`elixir/examples/curriculum/WORKFLOW.md`).
 
 All tasks use the `elixir_basic` verifier profile, which requires formatting, warnings-as-errors compilation, and the fixture's ExUnit suite. `test "checked-in tier-one curriculum is a runnable prerequisite chain"` validates that the checked-in catalog loads, all fixtures exist, all verifier profiles resolve, and the prerequisite chain is intact (`elixir/test/symphony_elixir/curriculum_test.exs`).
+
+## Reviewing solutions after workspace cleanup
+
+The example's `after_run` hook runs `python3 ../../../review.py capture` from the workspace after the runner records the outcome. For a passed or failed verification, `elixir/examples/curriculum/review.py` saves `project/`, `changes.diff` and `verification.json` under `elixir/examples/curriculum/solutions/<task>/<finish-time>/`. The script compares the copied project with the fixture, including staged and newly created files. It excludes `.git`, `_build`, `deps` and `.elixir_ls`. Agent errors have no verification experience to archive. Capture is best effort because `Workspace.run_after_run_hook/3` ignores hook failures (`elixir/lib/symphony_elixir/workspace.ex`).
+
+From `elixir/`, use `make curriculum-status` for current SQLite state and `make curriculum-review` for archived feedback and diffs. Stop Symphony before `make curriculum-reset`, which moves the runtime directory to `.symphony-backup-<timestamp>/` and leaves solutions intact (`elixir/Makefile`).
+
+For earlier runs, use `make curriculum-export` before resetting. It reconstructs missing snapshots from current fixtures and stored patches, marking them with `RECONSTRUCTED.txt`. Recovery is limited because `Curriculum.Store.workspace_diff/1` stores at most 20,000 characters of Git status and unstaged diff, omitting staged and untracked file contents.
 
 ## Attempt lifecycle and completion
 

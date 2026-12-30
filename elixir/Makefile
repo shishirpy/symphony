@@ -1,9 +1,19 @@
-.PHONY: help all setup deps build fmt fmt-check lint test coverage ci dialyzer e2e
+.PHONY: help all setup deps build fmt fmt-check lint test coverage ci dialyzer e2e curriculum
+
+.PHONY: curriculum-status curriculum-review curriculum-export curriculum-reset
 
 MIX ?= mix
 
 help:
-	@echo "Targets: setup, deps, fmt, fmt-check, lint, test, coverage, dialyzer, e2e, ci"
+	@echo "Targets: setup, deps, fmt, fmt-check, lint, test, coverage, dialyzer, e2e, curriculum, curriculum-status, curriculum-review, curriculum-export, curriculum-reset, ci"
+
+curriculum:
+	$(MIX) symphony \
+	  --i-understand-that-this-will-be-running-without-the-usual-guardrails \
+	  ./examples/curriculum/WORKFLOW.md
+
+curriculum-status curriculum-review curriculum-export curriculum-reset:
+	python3 examples/curriculum/review.py $(@:curriculum-%=%)
 
 setup:
 	$(MIX) setup
