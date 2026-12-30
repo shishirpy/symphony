@@ -195,9 +195,8 @@ defmodule SymphonyElixir.Curriculum.Catalog do
   defp validate_graph(tasks) do
     task_by_id = Map.new(tasks, &{&1.id, &1})
 
-    with :ok <- validate_prerequisites(tasks, task_by_id),
-         :ok <- detect_cycles(tasks, task_by_id) do
-      :ok
+    with :ok <- validate_prerequisites(tasks, task_by_id) do
+      detect_cycles(tasks, task_by_id)
     end
   end
 
@@ -240,19 +239,23 @@ defmodule SymphonyElixir.Curriculum.Catalog do
         {:ok, visited}
 
       true ->
-        task = Map.fetch!(task_by_id, id)
-        visiting = MapSet.put(visiting, id)
+        visit_prerequisites(id, task_by_id, visiting, visited)
+    end
+  end
 
-        Enum.reduce_while(task.prerequisites, {:ok, visited}, fn prerequisite, {:ok, acc} ->
-          case visit(prerequisite, task_by_id, visiting, acc) do
-            {:ok, next} -> {:cont, {:ok, next}}
-            error -> {:halt, error}
-          end
-        end)
-        |> case do
-          {:ok, next} -> {:ok, MapSet.put(next, id)}
-          error -> error
-        end
+  defp visit_prerequisites(id, task_by_id, visiting, visited) do
+    task = Map.fetch!(task_by_id, id)
+    visiting = MapSet.put(visiting, id)
+
+    Enum.reduce_while(task.prerequisites, {:ok, visited}, fn prerequisite, {:ok, acc} ->
+      case visit(prerequisite, task_by_id, visiting, acc) do
+        {:ok, next} -> {:cont, {:ok, next}}
+        error -> {:halt, error}
+      end
+    end)
+    |> case do
+      {:ok, next} -> {:ok, MapSet.put(next, id)}
+      error -> error
     end
   end
 end

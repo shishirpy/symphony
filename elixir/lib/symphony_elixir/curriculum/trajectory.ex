@@ -1,7 +1,7 @@
 defmodule SymphonyElixir.Curriculum.Trajectory do
   @moduledoc "Publishes immutable attempt directories and an ordered per-task index."
   require Logger
-  alias SymphonyElixir.Curriculum.{FailureClassifier, Snapshot, Store, Task}
+  alias SymphonyElixir.Curriculum.{Adapter, FailureClassifier, Snapshot, Store, Task}
 
   @doc """
   Loads a task's latest archived trajectory, including source files and diagnostics.
@@ -11,7 +11,7 @@ defmodule SymphonyElixir.Curriculum.Trajectory do
   """
   @spec fetch(String.t(), keyword()) :: {:ok, map()} | {:error, term()}
   def fetch(task_id, opts \\ []) do
-    root = Keyword.get_lazy(opts, :root, &SymphonyElixir.Curriculum.Adapter.trajectories_path/0)
+    root = Keyword.get_lazy(opts, :root, &Adapter.trajectories_path/0)
     __MODULE__.Reader.fetch(root, task_id, Keyword.get(opts, :run_id))
   end
 
@@ -22,7 +22,7 @@ defmodule SymphonyElixir.Curriculum.Trajectory do
     with {:ok, ctx} <- Store.attempt_context(id) do
       dir = Path.join(root, ctx.trajectory_id)
       File.mkdir_p!(dir)
-      report = %{error: inspect(reason, limit: 50, printable_limit: 4000), finished_at: DateTime.utc_now() |> DateTime.to_iso8601(), code_available: false, task_id: id, run_id: ctx.run_id}
+      report = Map.merge(error_report(reason), %{code_available: false, task_id: id, run_id: ctx.run_id})
       json(dir, "setup-#{System.system_time(:nanosecond)}.json", Map.merge(report, FailureClassifier.classify(report)))
     end
   rescue
@@ -73,7 +73,7 @@ defmodule SymphonyElixir.Curriculum.Trajectory do
         :ok
 
       {:ok, ctx} ->
-        report = %{error: inspect(reason, limit: 50, printable_limit: 4000), finished_at: DateTime.utc_now() |> DateTime.to_iso8601()}
+        report = error_report(reason)
         ctx = if ctx.workspace == workspace, do: ctx, else: %{ctx | workspace: nil}
         Store.abort_attempt(task, capture(root, task, ctx, report))
 
@@ -86,6 +86,10 @@ defmodule SymphonyElixir.Curriculum.Trajectory do
   def record(root, task, result) do
     {:ok, ctx} = Store.attempt_context(task.id)
     capture(root, task, ctx, result)
+  end
+
+  defp error_report(reason) do
+    %{error: inspect(reason, limit: 50, printable_limit: 4000), finished_at: DateTime.to_iso8601(DateTime.utc_now())}
   end
 
   defp capture(nil, _, _, result), do: result
@@ -102,15 +106,7 @@ defmodule SymphonyElixir.Curriculum.Trajectory do
       |> Map.merge(%{schema_version: 1, finished_at: result.finished_at, score: result[:score], snapshot: name, code_available: available})
 
     publish(dir, name, fn tmp ->
-      metadata =
-        if available do
-          initial = Path.join(dir, "initial/project")
-          previous = if ctx.attempt == 1, do: initial, else: Path.join([dir, attempt_name(ctx.attempt - 1), "project"])
-          capture_project(tmp, ctx.workspace, initial, previous, metadata)
-        else
-          metadata
-        end
-
+      metadata = capture_project(tmp, dir, ctx, metadata)
       if result[:error], do: json(tmp, "error.json", result), else: json(tmp, "verification.json", result)
       json(tmp, "metadata.json", metadata)
     end)
@@ -124,7 +120,12 @@ defmodule SymphonyElixir.Curriculum.Trajectory do
       Map.put(result, :capture_error, Exception.message(error))
   end
 
-  defp capture_project(tmp, workspace, initial, previous, metadata) do
+  defp capture_project(_, _, _, %{code_available: false} = metadata), do: metadata
+
+  defp capture_project(tmp, dir, ctx, metadata) do
+    workspace = ctx.workspace
+    initial = Path.join(dir, "initial/project")
+    previous = if ctx.attempt == 1, do: initial, else: Path.join([dir, attempt_name(ctx.attempt - 1), "project"])
     Snapshot.capture(tmp, workspace, initial, if(File.dir?(previous), do: previous))
     metadata
   rescue

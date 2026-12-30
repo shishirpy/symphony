@@ -395,6 +395,17 @@ defmodule SymphonyElixir.Config.Schema do
     |> cast_embed(:server, with: &Server.changeset/2)
   end
 
+  defp tracker_states(tracker) do
+    {active, terminal} =
+      case tracker.kind do
+        kind when kind in ["linear", "memory"] -> {@linear_active_states, @linear_terminal_states}
+        "curriculum" -> {["ready", "in_progress"], ["passed", "needs_review", "disabled"]}
+        _ -> {nil, nil}
+      end
+
+    {tracker.active_states || active, tracker.terminal_states || terminal}
+  end
+
   defp finalize_settings(settings) do
     provider = normalize_optional_map(settings.tracker.provider) || %{}
 
@@ -425,23 +436,7 @@ defmodule SymphonyElixir.Config.Schema do
           {settings.tracker.api_key, settings.tracker.assignee, provider, []}
       end
 
-    {active_states, terminal_states} =
-      case settings.tracker.kind do
-        kind when kind in ["linear", "memory"] ->
-          {
-            settings.tracker.active_states || @linear_active_states,
-            settings.tracker.terminal_states || @linear_terminal_states
-          }
-
-        "curriculum" ->
-          {
-            settings.tracker.active_states || ["ready", "in_progress"],
-            settings.tracker.terminal_states || ["passed", "needs_review", "disabled"]
-          }
-
-        _ ->
-          {settings.tracker.active_states, settings.tracker.terminal_states}
-      end
+    {active_states, terminal_states} = tracker_states(settings.tracker)
 
     tracker = %{
       settings.tracker

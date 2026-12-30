@@ -27,18 +27,21 @@ defmodule SymphonyElixir.Curriculum.FailureClassifier do
   defp check_failure(%{id: "test"}), do: {"code", "test_failure"}
   defp check_failure(_), do: {"verification", "failed_check"}
 
+  @execution_failures [
+    {~r/workspace_setup|workspace_hook|before_run/, {"environment", "workspace_error"}},
+    {~r/verifier|archive_failed/, {"verification", "verification_error"}},
+    {~r/rate.limit|usage.limit|too many requests|\b429\b/i, {"infrastructure", "rate_limit"}},
+    {~r/port_exit, 127|enoent|bash_not_found/, {"infrastructure", "executable_unavailable"}},
+    {~r/network|econnrefused|econnreset|nxdomain/i, {"infrastructure", "network_error"}},
+    {~r/stall|timeout|timed out/i, {"resource", "timeout"}},
+    {~r/cancel|interrupted|shutdown/, {"agent", "interrupted"}},
+    {"turn_failed", {"agent", "turn_failed"}},
+    {~r/worker_exit|port_exit/, {"agent", "crash"}}
+  ]
+
   defp execution_failure(error) do
-    cond do
-      error =~ ~r/workspace_setup|workspace_hook|before_run/ -> {"environment", "workspace_error"}
-      error =~ ~r/verifier|archive_failed/ -> {"verification", "verification_error"}
-      error =~ ~r/rate.limit|usage.limit|too many requests|\b429\b/i -> {"infrastructure", "rate_limit"}
-      error =~ ~r/port_exit, 127|enoent|bash_not_found/ -> {"infrastructure", "executable_unavailable"}
-      error =~ ~r/network|econnrefused|econnreset|nxdomain/i -> {"infrastructure", "network_error"}
-      error =~ ~r/stall|timeout|timed out/i -> {"resource", "timeout"}
-      error =~ ~r/cancel|interrupted|shutdown/ -> {"agent", "interrupted"}
-      error =~ "turn_failed" -> {"agent", "turn_failed"}
-      error =~ ~r/worker_exit|port_exit/ -> {"agent", "crash"}
-      true -> {"unknown", "unknown"}
-    end
+    Enum.find_value(@execution_failures, {"unknown", "unknown"}, fn {pattern, failure} ->
+      if error =~ pattern, do: failure
+    end)
   end
 end

@@ -51,11 +51,13 @@ defmodule SymphonyElixir.Curriculum.Store do
 
   @impl true
   def handle_call(message, _from, state) do
-    with {:ok, state} <- ensure_connection(state) do
-      {reply, state} = handle_connected_call(message, state)
-      {:reply, reply, state}
-    else
-      {:error, reason} -> {:reply, {:error, reason}, state}
+    case ensure_connection(state) do
+      {:ok, connected} ->
+        {reply, updated} = handle_connected_call(message, connected)
+        {:reply, reply, updated}
+
+      {:error, reason} ->
+        {:reply, {:error, reason}, state}
     end
   end
 
@@ -93,7 +95,16 @@ defmodule SymphonyElixir.Curriculum.Store do
     reply =
       case query(state.connection, sql, [id]) do
         {:ok, [[run, number, attempt, started, workspace]]} ->
-          {:ok, %{run_id: run, task_id: id, trajectory_id: "#{run}/#{id}", attempt: number, attempt_id: attempt, started_at: started, workspace: workspace}}
+          {:ok,
+           %{
+             run_id: run,
+             task_id: id,
+             trajectory_id: "#{run}/#{id}",
+             attempt: number,
+             attempt_id: attempt,
+             started_at: started,
+             workspace: workspace
+           }}
 
         {:ok, []} ->
           {:error, :unknown_task}
@@ -123,7 +134,8 @@ defmodule SymphonyElixir.Curriculum.Store do
   end
 
   defp handle_connected_call({:finish_attempt, task, workspace, result}, state) do
-    reply = transaction(state.connection, fn -> finish_attempt_transaction(state.connection, task, workspace, result) end)
+    connection = state.connection
+    reply = transaction(connection, fn -> finish_attempt_transaction(connection, task, workspace, result) end)
     {reply, state}
   end
 
@@ -145,7 +157,7 @@ defmodule SymphonyElixir.Curriculum.Store do
                  "SELECT attempt_count FROM curriculum_tasks WHERE task_id = ?1",
                  [task.id]
                ),
-             next_status = if(attempt_count >= task.max_attempts, do: "needs_review", else: "ready"),
+             next_status = failure_status(task, attempt_count),
              :ok <-
                execute(
                  state.connection,
@@ -190,19 +202,26 @@ defmodule SymphonyElixir.Curriculum.Store do
     {reply, state}
   end
 
+  defp failure_status(task, count) when count >= task.max_attempts, do: "needs_review"
+  defp failure_status(_, _), do: "ready"
+
   defp ensure_connection(%State{} = state) do
     with {:ok, path} <- configured_path() do
       if state.path == path and not is_nil(state.connection) do
         {:ok, state}
       else
-        if state.connection, do: Basic.close(state.connection)
-        File.mkdir_p!(Path.dirname(path))
-
-        with {:ok, connection} <- Basic.open(path),
-             :ok <- migrate(connection) do
-          {:ok, %State{path: path, connection: connection}}
-        end
+        open_connection(state.connection, path)
       end
+    end
+  end
+
+  defp open_connection(previous, path) do
+    if previous, do: Basic.close(previous)
+    File.mkdir_p!(Path.dirname(path))
+
+    with {:ok, connection} <- Basic.open(path),
+         :ok <- migrate(connection) do
+      {:ok, %State{path: path, connection: connection}}
     end
   end
 
@@ -238,26 +257,32 @@ defmodule SymphonyElixir.Curriculum.Store do
   defp do_sync_tasks(connection, tasks) do
     now = DateTime.utc_now() |> DateTime.to_iso8601()
 
-    with :ok <-
-           Enum.reduce_while(tasks, :ok, fn task, :ok ->
-             fingerprint = :crypto.hash(:sha256, :erlang.term_to_binary(task)) |> Base.encode16(case: :lower)
-             initial_status = if task.enabled and task.prerequisites == [], do: "ready", else: if(task.enabled, do: "locked", else: "disabled")
-
-             params = [task.id, task.version, fingerprint, task.title, task.topic, Jason.encode!(task.tags), Jason.encode!(task.prerequisites), task.max_attempts, initial_status, now]
-
-             sql =
-               "INSERT INTO curriculum_tasks (task_id, curriculum_version, curriculum_fingerprint, title, topic, tags_json, prerequisites_json, max_attempts, status, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10) ON CONFLICT(task_id) DO UPDATE SET curriculum_version = excluded.curriculum_version, curriculum_fingerprint = excluded.curriculum_fingerprint, title = excluded.title, topic = excluded.topic, tags_json = excluded.tags_json, prerequisites_json = excluded.prerequisites_json, max_attempts = excluded.max_attempts, status = CASE WHEN curriculum_tasks.status IN ('passed', 'in_progress', 'needs_review') THEN curriculum_tasks.status ELSE excluded.status END, updated_at = excluded.updated_at"
-
-             case execute(connection, sql, params) do
-               :ok -> {:cont, :ok}
-               error -> {:halt, error}
-             end
-           end),
-         {:ok, rows} <- query(connection, "SELECT task_id, status FROM curriculum_tasks"),
-         states = Map.new(rows, fn [id, status] -> {id, status} end),
-         :ok <- update_readiness(connection, tasks, states, now) do
-      :ok
+    with :ok <- upsert_tasks(connection, tasks, now),
+         {:ok, rows} <- query(connection, "SELECT task_id, status FROM curriculum_tasks") do
+      states = Map.new(rows, fn [id, status] -> {id, status} end)
+      update_readiness(connection, tasks, states, now)
     end
+  end
+
+  defp initial_status(%{enabled: false}), do: "disabled"
+  defp initial_status(%{prerequisites: []}), do: "ready"
+  defp initial_status(_), do: "locked"
+
+  defp upsert_tasks(connection, tasks, now) do
+    Enum.reduce_while(tasks, :ok, fn task, :ok ->
+      fingerprint = :crypto.hash(:sha256, :erlang.term_to_binary(task)) |> Base.encode16(case: :lower)
+      initial_status = initial_status(task)
+
+      params = [task.id, task.version, fingerprint, task.title, task.topic, Jason.encode!(task.tags), Jason.encode!(task.prerequisites), task.max_attempts, initial_status, now]
+
+      sql =
+        "INSERT INTO curriculum_tasks (task_id, curriculum_version, curriculum_fingerprint, title, topic, tags_json, prerequisites_json, max_attempts, status, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10) ON CONFLICT(task_id) DO UPDATE SET curriculum_version = excluded.curriculum_version, curriculum_fingerprint = excluded.curriculum_fingerprint, title = excluded.title, topic = excluded.topic, tags_json = excluded.tags_json, prerequisites_json = excluded.prerequisites_json, max_attempts = excluded.max_attempts, status = CASE WHEN curriculum_tasks.status IN ('passed', 'in_progress', 'needs_review') THEN curriculum_tasks.status ELSE excluded.status END, updated_at = excluded.updated_at"
+
+      case execute(connection, sql, params) do
+        :ok -> {:cont, :ok}
+        error -> {:halt, error}
+      end
+    end)
   end
 
   defp update_readiness(connection, tasks, states, now) do
@@ -287,7 +312,7 @@ defmodule SymphonyElixir.Curriculum.Store do
          {:ok, [[attempt_count]]} <- query(connection, "SELECT attempt_count FROM curriculum_tasks WHERE task_id = ?1", [task.id]) do
       passed? = result.passed
       outcome = if passed?, do: "passed", else: "failed_verification"
-      next_status = if passed?, do: "passed", else: if(attempt_count >= task.max_attempts, do: "needs_review", else: "ready")
+      next_status = if passed?, do: "passed", else: failure_status(task, attempt_count)
       feedback = result.feedback || ""
       score = result.score
       diff_summary = workspace_diff(workspace)
@@ -299,14 +324,12 @@ defmodule SymphonyElixir.Curriculum.Store do
                connection,
                "UPDATE curriculum_tasks SET status = ?1, best_score = CASE WHEN best_score IS NULL OR ?2 > best_score THEN ?2 ELSE best_score END, last_error = ?3, completed_at = CASE WHEN ?1 = 'passed' THEN ?4 ELSE completed_at END, updated_at = ?4 WHERE task_id = ?5",
                [next_status, score, if(passed?, do: nil, else: feedback), now, task.id]
-             ),
-           :ok <-
-             execute(
-               connection,
-               "INSERT INTO curriculum_experiences (id, task_id, attempt_id, title, topic, tags_json, outcome, score, verifier_feedback, diff_summary, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
-               [experience_id, task.id, attempt_id, task.title, task.topic, Jason.encode!(task.tags), outcome, score, feedback, diff_summary, now]
              ) do
-        :ok
+        execute(
+          connection,
+          "INSERT INTO curriculum_experiences (id, task_id, attempt_id, title, topic, tags_json, outcome, score, verifier_feedback, diff_summary, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+          [experience_id, task.id, attempt_id, task.title, task.topic, Jason.encode!(task.tags), outcome, score, feedback, diff_summary, now]
+        )
       end
     else
       {:ok, []} -> {:error, {:missing_running_attempt, task.id}}

@@ -14,7 +14,7 @@ curriculum.csv -> Curriculum.Catalog -> Curriculum.Adapter -> Tracker.Issue
                                               v                    v
                                       Curriculum.Store       Orchestrator
                                         (SQLite)                  |
-                                                                   v
+                                                                  v
 fixture -> Workspace.prepare -> AgentRunner -> Codex -> Verifier.run
                                       |                   |
                                       +--- lifecycle -----+

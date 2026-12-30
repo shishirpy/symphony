@@ -2,8 +2,7 @@ defmodule SymphonyElixir.Curriculum.Review do
   @moduledoc "Archives verified workspaces and reads curriculum results without starting the orchestrator."
 
   alias Exqlite.Sqlite3
-  alias SymphonyElixir.Curriculum.Snapshot
-  alias SymphonyElixir.Curriculum.{Catalog, Task, Verifier}
+  alias SymphonyElixir.Curriculum.{Catalog, Snapshot, Task, Verifier}
 
   @spec archive(Path.t() | nil, Task.t(), Path.t(), Verifier.result()) :: :ok | {:error, term()}
   def archive(nil, _, _, _), do: :ok

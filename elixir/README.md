@@ -434,6 +434,24 @@ The observability UI now runs on a minimal Phoenix stack:
 - `WORKFLOW.md`: in-repo workflow contract used by local runs
 - `../.codex/`: repository-local Codex skills and setup helpers
 
+## Runtime reading order
+
+Start with these files to follow an issue from scheduling through a Codex turn.
+
+1. [`orchestrator.ex`](lib/symphony_elixir/orchestrator.ex) is the main entry point for understanding
+   runtime behavior. Focus on polling, dispatch, issue reconciliation, retries, and terminal cleanup.
+2. [`agent_runner.ex`](lib/symphony_elixir/agent_runner.ex) follows one issue through workspace setup,
+   hooks, a Codex session, and follow-up turns.
+3. [`workspace.ex`](lib/symphony_elixir/workspace.ex) owns workspace isolation, lifecycle hooks,
+   and cleanup.
+4. [`prompt_builder.ex`](lib/symphony_elixir/prompt_builder.ex) renders the workflow template using
+   issue data and adds any context supplied by the tracker.
+5. [`codex/app_server.ex`](lib/symphony_elixir/codex/app_server.ex) handles the Codex app-server
+   connection, threads, turns, and tool calls.
+
+If time is limited, focus on **Orchestrator → AgentRunner → Codex.AppServer**. For startup,
+configuration, and tracker adapters, see the [codebase overview](docs/codebase_overview.md).
+
 ## Testing
 
 ```bash

@@ -1,6 +1,6 @@
 defmodule SymphonyElixir.CurriculumTrajectoryTest do
   use SymphonyElixir.TestSupport
-  alias SymphonyElixir.Curriculum.{Adapter, FailureClassifier, Store, Trajectory}
+  alias SymphonyElixir.Curriculum.{Adapter, FailureClassifier, Review, Store, Trajectory}
 
   setup do
     root = Path.dirname(Workflow.workflow_file_path())
@@ -122,7 +122,7 @@ defmodule SymphonyElixir.CurriculumTrajectoryTest do
     assert :ok = Supervisor.terminate_child(SymphonyElixir.Supervisor, Store)
 
     try do
-      SymphonyElixir.Curriculum.Review.reset(root)
+      Review.reset(root)
     after
       Supervisor.restart_child(SymphonyElixir.Supervisor, Store)
     end
