@@ -7,6 +7,7 @@ Last verified: 2026-12-30
 ## Wiki pages
 
 - [Curriculum adapter implementation](curriculum-adapter-implementation.md) - Documents the shipped CSV curriculum, runnable tier-one example, SQLite lifecycle state, objective verification, solution review, task trajectories, and experience recall path.
+- [Curriculum automation and learning](curriculum-automation-and-learning.md) - Separates automated verification from decisions worth learning, using a `with` refactor and error handling example.
 - [Curriculum and experiential learning contract proposal](curriculum-contract-proposal.md) - Proposes versioned CSV, verifier, state, attempt, experience, and insight contracts for review.
 - [Elixir and Credo compatibility](elixir-credo-compatibility.md) - Explains the sigil tokenizer crash on Elixir 1.20.4 and how to distinguish it from strict lint findings.
 - [End of turn wiki hook](end-of-turn-wiki-hook.md) - Explains how the guarded Codex `Stop` hook triggers conditional wiki maintenance after a turn.

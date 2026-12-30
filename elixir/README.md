@@ -248,10 +248,30 @@ profiles:
       - id: format
         command: [mix, format, --check-formatted]
         required: true
+      - id: compile
+        command: [mix, compile, --warnings-as-errors, --force]
+        required: true
+      - id: credo
+        command: [mix, credo, --strict]
+        required: true
       - id: test
         command: [mix, test]
         required: true
+      - id: dialyzer
+        command: [mix, dialyzer, --format, short]
+        required: true
 ```
+
+The example's `after_create` hook runs `mix deps.get --only dev --check-locked` in the new workspace.
+Each exercise pins Credo and Dialyxir as development tools. Have Hex installed and allow access
+to the packages or warm the local Hex cache. The first Dialyzer run builds its analysis cache.
+For a workspace created before this change, use a fresh run to pick up the new fixture configuration.
+
+The prompt asks the agent to run these checks. Symphony independently runs all five before accepting
+the solution, even if one fails. Forced compilation catches warnings in previously compiled files.
+The next retry receives the failed checks' output, and the trajectory keeps the results and code.
+Keep deterministic rules in their tools. The workflow does not promote individual diagnostics
+to reusable natural-language rules.
 
 Prerequisite tasks remain `locked` until all prerequisites pass. Failed verification returns a task
 to `ready` until `max_attempts` is reached, after which it moves to `needs_review`. Successful

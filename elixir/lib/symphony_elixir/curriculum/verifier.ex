@@ -92,10 +92,7 @@ defmodule SymphonyElixir.Curriculum.Verifier do
     required = Map.get(check, "required", true)
     started = System.monotonic_time(:millisecond)
 
-    task =
-      Task.async(fn ->
-        System.cmd(executable, arguments, cd: workspace, stderr_to_stdout: true)
-      end)
+    task = Task.async(fn -> execute_check(executable, arguments, workspace) end)
 
     {exit_code, output, timed_out?} =
       case Task.yield(task, timeout_ms) do
@@ -116,17 +113,13 @@ defmodule SymphonyElixir.Curriculum.Verifier do
       timed_out: timed_out?,
       output_summary: summarize(output)
     }
+  end
+
+  # Handle launch failures inside the linked task so the other checks still run.
+  defp execute_check(executable, arguments, workspace) do
+    System.cmd(executable, arguments, cd: workspace, stderr_to_stdout: true)
   rescue
-    error ->
-      %{
-        id: check["id"],
-        passed: false,
-        required: Map.get(check, "required", true),
-        exit_code: nil,
-        duration_ms: 0,
-        timed_out: false,
-        output_summary: "Unable to run verifier: #{Exception.message(error)}"
-      }
+    error -> {"Unable to run verifier: #{Exception.message(error)}", nil}
   end
 
   defp score([]), do: 0.0

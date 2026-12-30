@@ -223,17 +223,19 @@ defmodule SymphonyElixir.Curriculum.Catalog do
 
   defp detect_cycles(tasks, task_by_id) do
     Enum.reduce_while(tasks, :ok, fn task, :ok ->
-      case visit(task.id, task_by_id, MapSet.new(), MapSet.new()) do
+      case visit(task.id, task_by_id, %{}, MapSet.new()) do
         {:ok, _visited} -> {:cont, :ok}
         {:error, cycle} -> {:halt, {:error, {:prerequisite_cycle, cycle}}}
       end
     end)
   end
 
+  @spec visit(String.t(), %{String.t() => Task.t()}, %{String.t() => true}, MapSet.t(String.t())) ::
+          {:ok, MapSet.t(String.t())} | {:error, [String.t()]}
   defp visit(id, task_by_id, visiting, visited) do
     cond do
-      MapSet.member?(visiting, id) ->
-        {:error, Enum.sort(MapSet.to_list(MapSet.put(visiting, id)))}
+      Map.has_key?(visiting, id) ->
+        {:error, Enum.sort(Map.keys(visiting))}
 
       MapSet.member?(visited, id) ->
         {:ok, visited}
@@ -245,7 +247,7 @@ defmodule SymphonyElixir.Curriculum.Catalog do
 
   defp visit_prerequisites(id, task_by_id, visiting, visited) do
     task = Map.fetch!(task_by_id, id)
-    visiting = MapSet.put(visiting, id)
+    visiting = Map.put(visiting, id, true)
 
     Enum.reduce_while(task.prerequisites, {:ok, visited}, fn prerequisite, {:ok, acc} ->
       case visit(prerequisite, task_by_id, visiting, acc) do

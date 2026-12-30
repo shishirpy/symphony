@@ -43,7 +43,7 @@ Profile structure is validated during adapter configuration, while each referenc
 
 ## Runnable tier-one example
 
-`elixir/examples/curriculum/` is the canonical end-to-end curriculum example. Its four dependency-free Mix fixtures form a prerequisite chain covering lookup boundary handling, recursive list mapping, validated `with` parsing, and cursor pagination with `Stream.resource/3`. Only `elixir-t1-001` is initially ready; each passing verifier result unlocks the next task (`elixir/examples/curriculum/curriculum.csv`, `elixir/examples/curriculum/fixtures/`).
+`elixir/examples/curriculum/` is the canonical end-to-end curriculum example. Its four Mix fixtures form a prerequisite chain covering lookup boundary handling, recursive list mapping, validated `with` parsing, and cursor pagination with `Stream.resource/3`. Only `elixir-t1-001` is initially ready; each passing verifier result unlocks the next task (`elixir/examples/curriculum/curriculum.csv`, `elixir/examples/curriculum/fixtures/`).
 
 Run the example from a source checkout under `elixir/` with the Mix launcher:
 
@@ -67,7 +67,21 @@ embed the runtime and native dependencies (`elixir/mix.exs`).
 
 The example workflow keeps SQLite state and copied workspaces under `elixir/examples/curriculum/.symphony/`, limits execution to one agent so the chain advances in order, and initializes each copied fixture as a Git repository. The Git baseline is important because stored experiences otherwise cannot include a useful workspace diff. (`elixir/examples/curriculum/WORKFLOW.md`).
 
-All tasks use the `elixir_basic` verifier profile, which requires formatting, warnings-as-errors compilation, and the fixture's ExUnit suite. `test "checked-in tier-one curriculum is a runnable prerequisite chain"` validates that the checked-in catalog loads, all fixtures exist, all verifier profiles resolve, and the prerequisite chain is intact (`elixir/test/symphony_elixir/curriculum_test.exs`).
+Each fixture declares Credo and Dialyxir as development-only dependencies with `runtime: false` and its own lockfile (`elixir/examples/curriculum/fixtures/*/mix.exs` and `mix.lock`). The workflow's `after_create` hook runs `mix deps.get --only dev --check-locked` before committing the Git baseline. A dependency fetch failure therefore occurs during workspace setup, before verification.
+
+The prompt asks the agent to run the same five checks that `elixir/examples/curriculum/verifiers.yml` independently requires under `elixir_basic`. The verifier runs all five in order, allowing 180 seconds per command.
+
+```sh
+mix format --check-formatted
+mix compile --warnings-as-errors --force
+mix credo --strict
+mix test
+mix dialyzer --format short
+```
+
+Forced compilation rechecks source even after the agent has built the project. A failing check feeds the ordinary verification feedback, retry and trajectory paths. The verifier retains individual check results in `verification.json`. There is no separate lint insight store.
+
+`test "checked-in tier-one curriculum is a runnable prerequisite chain"` validates that the checked-in catalog loads, all fixtures exist, all verifier profiles resolve, and the prerequisite chain is intact (`elixir/test/symphony_elixir/curriculum_test.exs`).
 
 ## Reviewing solutions after workspace cleanup
 

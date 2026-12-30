@@ -37,6 +37,51 @@ defmodule SymphonyElixir.CurriculumTrajectoryTest do
     %{root: root, issue: issue, workspace: workspace, dir: Path.join([root, "trajectories", ctx.trajectory_id])}
   end
 
+  test "lint and analysis feedback survives a retry without introducing learned rules", %{issue: issue, workspace: ws, root: root} do
+    File.write!(Path.join(root, "verifiers.yml"), """
+    version: 1
+    profiles:
+      basic:
+        checks:
+          - id: credo
+            command: ["sh", "-c", "test -f lint-ok || { echo redundant-with; exit 1; }"]
+          - id: dialyzer
+            command: ["sh", "-c", "echo type-mismatch; exit 2"]
+    """)
+
+    assert :ok = Adapter.start_attempt(issue, ws)
+    assert :ok = Adapter.finish_attempt(issue, ws, :completed)
+    feedback = Adapter.prompt_context(issue)
+    assert feedback =~ "credo: redundant-with"
+    assert feedback =~ "dialyzer: type-mismatch"
+    assert :ok = Adapter.start_attempt(issue, ws)
+    File.touch!(Path.join(ws, "lint-ok"))
+    assert :ok = Adapter.finish_attempt(issue, ws, :completed)
+    assert {:ok, %{failed_attempts: [lint, analysis], successful_attempt: nil}} = Trajectory.fetch(issue.id)
+    assert lint.metadata["failure_type"] == "lint_failure"
+    assert analysis.metadata["failure_type"] == "dialyzer_failure"
+    assert [%{"passed" => true}, %{"passed" => false}] = analysis.verification["checks"]
+  end
+
+  test "a missing verifier is recorded without losing subsequent results", %{issue: issue, workspace: ws, root: root} do
+    File.write!(Path.join(root, "verifiers.yml"), """
+    version: 1
+    profiles:
+      basic:
+        checks:
+          - id: credo
+            command: ["./missing-check"]
+          - id: test
+            command: ["true"]
+    """)
+
+    assert :ok = Adapter.start_attempt(issue, ws)
+    assert :ok = Adapter.finish_attempt(issue, ws, :completed)
+    assert {:ok, %{failed_attempts: [failure]}} = Trajectory.fetch(issue.id)
+    assert failure.metadata["failure_type"] == "check_unavailable"
+    assert [%{"exit_code" => nil}, %{"passed" => true}] = failure.verification["checks"]
+  end
+
   test "runner snapshots real subprocess edits before reporting a launch error", %{issue: issue, dir: dir} do
     capture_log(fn ->
       assert_raise RuntimeError, ~r/port_exit/, fn -> AgentRunner.run(issue) end

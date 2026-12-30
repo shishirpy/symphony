@@ -18,6 +18,17 @@ defmodule SymphonyElixir.CurriculumTest do
              [[], ["elixir-t1-001"], ["elixir-t1-002"], ["elixir-t1-003"]]
 
     assert :ok = Verifier.validate_profile(verifier_path, "elixir_basic")
+    {:ok, profiles} = YamlElixir.read_from_file(verifier_path)
+    checks = profiles["profiles"]["elixir_basic"]["checks"]
+    assert Enum.all?(checks, & &1["required"])
+
+    assert Enum.map(checks, & &1["command"]) == [
+             ~w(mix format --check-formatted),
+             ~w(mix compile --warnings-as-errors --force),
+             ~w(mix credo --strict),
+             ~w(mix test),
+             ~w(mix dialyzer --format short)
+           ]
   end
 
   test "curriculum adapter unlocks prerequisites and recalls verified successful experience" do
@@ -138,6 +149,20 @@ defmodule SymphonyElixir.CurriculumTest do
 
     assert {:error, {:invalid_curriculum, ^path, {:row, 2, {:fixture_outside_curriculum_root, "../outside"}}}} =
              Catalog.load(path)
+  end
+
+  test "catalog reports a cycle in the active prerequisite path" do
+    root = Path.dirname(Workflow.workflow_file_path())
+    path = Path.join(root, "cycle.csv")
+    File.mkdir_p!(Path.join(root, "fixture"))
+
+    File.write!(path, """
+    version,id,title,instructions,topic,difficulty,prerequisites,fixture,verify
+    1,b,Second,Fix,language,beginner,a,fixture,basic
+    1,a,First,Fix,language,beginner,b,fixture,basic
+    """)
+
+    assert {:error, {:invalid_curriculum, ^path, {:prerequisite_cycle, ["a", "b"]}}} = Catalog.load(path)
   end
 
   test "verifier treats required failures as task failures" do

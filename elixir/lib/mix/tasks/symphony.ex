@@ -12,6 +12,7 @@ defmodule Mix.Tasks.Symphony do
   @requirements ["compile"]
 
   @impl Mix.Task
+  @spec run([String.t()]) :: no_return()
   def run(args) do
     SymphonyElixir.CLI.main(args)
   end

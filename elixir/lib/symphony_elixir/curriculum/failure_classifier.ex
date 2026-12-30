@@ -24,6 +24,8 @@ defmodule SymphonyElixir.Curriculum.FailureClassifier do
 
   defp check_failure(%{id: "format"}), do: {"code", "formatting_failure"}
   defp check_failure(%{id: "compile"}), do: {"code", "compilation_error"}
+  defp check_failure(%{id: "credo"}), do: {"code", "lint_failure"}
+  defp check_failure(%{id: "dialyzer"}), do: {"code", "dialyzer_failure"}
   defp check_failure(%{id: "test"}), do: {"code", "test_failure"}
   defp check_failure(_), do: {"verification", "failed_check"}
 

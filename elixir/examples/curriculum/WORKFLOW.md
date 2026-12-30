@@ -15,6 +15,8 @@ workspace:
   root: ./.symphony/workspaces
 hooks:
   after_create: |
+    set -e
+    mix deps.get --only dev --check-locked
     git init -q
     git add .
     git -c user.name="Symphony Curriculum" -c user.email="curriculum@example.invalid" commit -qm "fixture baseline"
@@ -32,7 +34,15 @@ You are solving the Elixir curriculum task `{{ issue.identifier }}`.
 {{ issue.description }}
 
 Work only in the supplied fixture repository. Inspect the existing code and tests, implement the
-smallest correct fix, and run the relevant Mix checks. Do not weaken or remove tests.
+smallest correct fix, and run these checks before finishing:
+- mix format --check-formatted
+- mix compile --warnings-as-errors --force
+- mix credo --strict
+- mix test
+- mix dialyzer --format short
+
+Fix reported issues while preserving the task requirements. Do not weaken tests, suppress warnings,
+or change the tooling to bypass a check.
 
 {% if attempt %}
 This is follow-up attempt {{ attempt }}. Resume from the current workspace and use any verifier

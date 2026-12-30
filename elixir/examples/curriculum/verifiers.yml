@@ -7,8 +7,14 @@ profiles:
         command: [mix, format, --check-formatted]
         required: true
       - id: compile
-        command: [mix, compile, --warnings-as-errors]
+        command: [mix, compile, --warnings-as-errors, --force]
+        required: true
+      - id: credo
+        command: [mix, credo, --strict]
         required: true
       - id: test
         command: [mix, test]
+        required: true
+      - id: dialyzer
+        command: [mix, dialyzer, --format, short]
         required: true
