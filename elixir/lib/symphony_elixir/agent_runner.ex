@@ -44,7 +44,7 @@ defmodule SymphonyElixir.AgentRunner do
 
         try do
           with :ok <- Tracker.start_attempt(issue, workspace),
-               :ok <- Workspace.run_before_run_hook(workspace, issue, worker_host) do
+               :ok <- before_attempt(issue, workspace, worker_host) do
             run_and_finish_attempt(
               workspace,
               issue,
@@ -58,7 +58,19 @@ defmodule SymphonyElixir.AgentRunner do
         end
 
       {:error, reason} ->
+        Tracker.abort_attempt(issue, nil, {:workspace_setup, reason})
         {:error, reason}
+    end
+  end
+
+  defp before_attempt(issue, workspace, worker_host) do
+    case Workspace.run_before_run_hook(workspace, issue, worker_host) do
+      :ok ->
+        :ok
+
+      {:error, reason} = error ->
+        Tracker.abort_attempt(issue, workspace, {:before_run, reason})
+        error
     end
   end
 

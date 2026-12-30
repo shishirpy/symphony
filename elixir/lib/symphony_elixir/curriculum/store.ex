@@ -33,9 +33,12 @@ defmodule SymphonyElixir.Curriculum.Store do
     GenServer.call(__MODULE__, {:finish_attempt, task, workspace, verifier_result}, 30_000)
   end
 
-  @spec abort_attempt(Task.t(), term()) :: :ok | {:error, term()}
-  def abort_attempt(task, reason) do
-    GenServer.call(__MODULE__, {:abort_attempt, task, reason})
+  @spec attempt_context(String.t()) :: {:ok, map()} | {:error, term()}
+  def attempt_context(id), do: GenServer.call(__MODULE__, {:attempt_context, id})
+
+  @spec abort_attempt(Task.t(), map()) :: :ok | {:error, term()}
+  def abort_attempt(task, report) do
+    GenServer.call(__MODULE__, {:abort_attempt, task, report})
   end
 
   @spec relevant_experiences(Task.t(), non_neg_integer()) :: {:ok, [map()]} | {:error, term()}
@@ -79,8 +82,31 @@ defmodule SymphonyElixir.Curriculum.Store do
     {reply, state}
   end
 
+  defp handle_connected_call({:attempt_context, id}, state) do
+    sql = """
+    SELECT r.id, t.attempt_count, a.id, a.started_at, a.workspace_path
+    FROM curriculum_tasks t CROSS JOIN curriculum_run r
+    LEFT JOIN curriculum_attempts a ON a.task_id=t.task_id AND a.status='running'
+    WHERE t.task_id=?1 ORDER BY a.started_at DESC LIMIT 1
+    """
+
+    reply =
+      case query(state.connection, sql, [id]) do
+        {:ok, [[run, number, attempt, started, workspace]]} ->
+          {:ok, %{run_id: run, task_id: id, trajectory_id: "#{run}/#{id}", attempt: number, attempt_id: attempt, started_at: started, workspace: workspace}}
+
+        {:ok, []} ->
+          {:error, :unknown_task}
+
+        error ->
+          error
+      end
+
+    {reply, state}
+  end
+
   defp handle_connected_call({:start_attempt, task, workspace}, state) do
-    attempt_id = "#{task.id}-#{System.unique_integer([:positive, :monotonic])}"
+    attempt_id = "#{task.id}-#{:crypto.strong_rand_bytes(16) |> Base.encode16(case: :lower)}"
     now = DateTime.utc_now() |> DateTime.to_iso8601()
 
     reply =
@@ -101,9 +127,9 @@ defmodule SymphonyElixir.Curriculum.Store do
     {reply, state}
   end
 
-  defp handle_connected_call({:abort_attempt, task, reason}, state) do
-    now = DateTime.utc_now() |> DateTime.to_iso8601()
-    inspected_reason = inspect(reason, limit: 50, printable_limit: 4_000)
+  defp handle_connected_call({:abort_attempt, task, report}, state) do
+    now = report.finished_at
+    inspected_reason = report.error
 
     reply =
       transaction(state.connection, fn ->
@@ -124,7 +150,7 @@ defmodule SymphonyElixir.Curriculum.Store do
                execute(
                  state.connection,
                  "UPDATE curriculum_attempts SET status = 'agent_error', finished_at = ?1, verifier_result_json = ?2 WHERE id = ?3",
-                 [now, Jason.encode!(%{error: inspected_reason}), attempt_id]
+                 [now, Jason.encode!(report), attempt_id]
                ),
              :ok <-
                execute(
@@ -193,6 +219,8 @@ defmodule SymphonyElixir.Curriculum.Store do
     statements = [
       "PRAGMA journal_mode = WAL",
       "PRAGMA foreign_keys = ON",
+      "CREATE TABLE IF NOT EXISTS curriculum_run (singleton INTEGER PRIMARY KEY CHECK(singleton=1), id TEXT NOT NULL)",
+      "INSERT OR IGNORE INTO curriculum_run VALUES (1, lower(hex(randomblob(16))))",
       "CREATE TABLE IF NOT EXISTS curriculum_tasks (task_id TEXT PRIMARY KEY, curriculum_version INTEGER NOT NULL, curriculum_fingerprint TEXT NOT NULL, title TEXT NOT NULL, topic TEXT NOT NULL, tags_json TEXT NOT NULL, prerequisites_json TEXT NOT NULL, max_attempts INTEGER NOT NULL, status TEXT NOT NULL, attempt_count INTEGER NOT NULL DEFAULT 0, best_score REAL, last_error TEXT, started_at TEXT, completed_at TEXT, updated_at TEXT NOT NULL)",
       "CREATE TABLE IF NOT EXISTS curriculum_attempts (id TEXT PRIMARY KEY, task_id TEXT NOT NULL, status TEXT NOT NULL, workspace_path TEXT, started_at TEXT NOT NULL, finished_at TEXT, verifier_result_json TEXT, FOREIGN KEY(task_id) REFERENCES curriculum_tasks(task_id))",
       "CREATE TABLE IF NOT EXISTS curriculum_experiences (id TEXT PRIMARY KEY, task_id TEXT NOT NULL, attempt_id TEXT NOT NULL, title TEXT NOT NULL, topic TEXT NOT NULL, tags_json TEXT NOT NULL, outcome TEXT NOT NULL, score REAL, verifier_feedback TEXT, diff_summary TEXT, created_at TEXT NOT NULL, FOREIGN KEY(task_id) REFERENCES curriculum_tasks(task_id), FOREIGN KEY(attempt_id) REFERENCES curriculum_attempts(id))",

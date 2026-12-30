@@ -224,6 +224,8 @@ defmodule SymphonyElixir.Orchestrator do
   end
 
   defp handle_agent_down(reason, state, issue_id, running_entry, session_id) do
+    abort_unfinished_attempt(running_entry, {:worker_exit, reason})
+
     if input_required_blocker?(running_entry) do
       block_input_required_agent_down(state, issue_id, running_entry, session_id, reason)
     else
@@ -551,7 +553,15 @@ defmodule SymphonyElixir.Orchestrator do
     end
   end
 
-  defp terminate_running_issue(%State{} = state, issue_id, cleanup_workspace) do
+  defp abort_unfinished_attempt(%{issue: %Issue{} = issue, workspace_path: path}, reason) when is_binary(path) do
+    Tracker.abort_attempt(issue, path, reason)
+  end
+
+  defp abort_unfinished_attempt(_, _), do: :ok
+
+  defp terminate_running_issue(state, issue_id, cleanup_workspace, reason \\ :interrupted)
+
+  defp terminate_running_issue(%State{} = state, issue_id, cleanup_workspace, reason) do
     case Map.get(state.running, issue_id) do
       nil ->
         release_issue_claim(state, issue_id)
@@ -560,6 +570,7 @@ defmodule SymphonyElixir.Orchestrator do
         state = record_session_completion_totals(state, running_entry)
 
         stop_running_task(pid, ref, state.task_supervisor)
+        abort_unfinished_attempt(running_entry, reason)
 
         if cleanup_workspace do
           cleanup_issue_workspace(Map.get(running_entry, :issue, identifier), running_entry)
@@ -626,7 +637,7 @@ defmodule SymphonyElixir.Orchestrator do
         next_attempt = next_retry_attempt_from_running(running_entry)
 
         state
-        |> terminate_running_issue(issue_id, false)
+        |> terminate_running_issue(issue_id, false, :stalled)
         |> schedule_issue_retry(issue_id, next_attempt, %{
           identifier: identifier,
           issue_url: running_entry.issue.url,
@@ -751,6 +762,7 @@ defmodule SymphonyElixir.Orchestrator do
       state.task_supervisor
     )
 
+    abort_unfinished_attempt(running_entry, {:interrupted, error})
     block_issue_from_entry(state, issue_id, running_entry, error)
   end
 

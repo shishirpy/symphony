@@ -6,7 +6,7 @@ defmodule SymphonyElixir.Curriculum.Adapter do
   @behaviour SymphonyElixir.Tracker
 
   alias SymphonyElixir.Config
-  alias SymphonyElixir.Curriculum.{Catalog, Review, Store, Task, Verifier}
+  alias SymphonyElixir.Curriculum.{Catalog, Review, Store, Task, Trajectory, Verifier}
   alias SymphonyElixir.Tracker.Issue
   alias SymphonyElixir.Workflow
 
@@ -65,7 +65,9 @@ defmodule SymphonyElixir.Curriculum.Adapter do
   end
 
   def prepare_workspace(%Issue{id: id}, workspace, true, nil) do
-    with {:ok, task} <- task_by_id(id) do
+    with {:ok, task} <- task_by_id(id),
+         {:ok, paths} <- paths(Config.settings!().tracker),
+         :ok <- Trajectory.recover(paths.trajectories_path, task, nil) do
       copy_fixture(task.fixture, workspace)
     end
   end
@@ -73,7 +75,10 @@ defmodule SymphonyElixir.Curriculum.Adapter do
   @spec start_attempt(Issue.t(), Path.t()) :: :ok | {:error, term()}
   def start_attempt(%Issue{id: id}, workspace) do
     with {:ok, task} <- task_by_id(id),
-         {:ok, _attempt_id} <- Store.start_attempt(task, workspace) do
+         {:ok, paths} <- paths(Config.settings!().tracker),
+         :ok <- Trajectory.recover(paths.trajectories_path, task, workspace),
+         {:ok, _attempt_id} <- Store.start_attempt(task, workspace),
+         :ok <- Trajectory.begin(paths.trajectories_path, task, workspace) do
       :ok
     end
   end
@@ -84,15 +89,23 @@ defmodule SymphonyElixir.Curriculum.Adapter do
          {:ok, paths} <- paths(Config.settings!().tracker),
          {:ok, verifier_result} <- Verifier.run(task.id, task.verifier, paths.verifier_path, workspace, task.timeout_seconds),
          :ok <- Review.archive(paths.solutions_path, task, workspace, verifier_result),
-         :ok <- Store.finish_attempt(task, workspace, verifier_result) do
+         result = Trajectory.record(paths.trajectories_path, task, verifier_result),
+         :ok <- Store.finish_attempt(task, workspace, result) do
       :ok
     end
   end
 
-  @spec abort_attempt(Issue.t(), Path.t(), term()) :: :ok | {:error, term()}
-  def abort_attempt(%Issue{id: id}, _workspace, reason) do
-    with {:ok, task} <- task_by_id(id) do
-      Store.abort_attempt(task, reason)
+  @spec abort_attempt(Issue.t(), Path.t() | nil, term()) :: :ok | {:error, term()}
+  def abort_attempt(%Issue{id: id}, nil, {:workspace_setup, _} = reason) do
+    with {:ok, paths} <- paths(Config.settings!().tracker) do
+      Trajectory.setup_error(paths.trajectories_path, id, reason)
+    end
+  end
+
+  def abort_attempt(%Issue{id: id}, workspace, reason) do
+    with {:ok, task} <- task_by_id(id),
+         {:ok, paths} <- paths(Config.settings!().tracker) do
+      Trajectory.abort(paths.trajectories_path, task, reason, workspace)
     end
   end
 
@@ -135,10 +148,20 @@ defmodule SymphonyElixir.Curriculum.Adapter do
     end
   end
 
+  @doc false
+  @spec trajectories_path() :: Path.t() | nil
+  def trajectories_path do
+    case optional_path(Config.settings!().tracker.provider || %{}, "trajectories_path") do
+      {:ok, path} -> path
+      _ -> nil
+    end
+  end
+
   defp paths(tracker_settings) do
     provider = tracker_settings.provider || %{}
 
-    with {:ok, solutions_path} <- optional_solutions_path(provider),
+    with {:ok, solutions_path} <- optional_path(provider, "solutions_path"),
+         {:ok, trajectories_path} <- optional_path(provider, "trajectories_path"),
          {:ok, curriculum_path} <- required_path(provider, "curriculum_path"),
          {:ok, verifier_path} <- required_path(provider, "verifier_path"),
          {:ok, state_path} <- required_path(provider, "state_path") do
@@ -147,16 +170,17 @@ defmodule SymphonyElixir.Curriculum.Adapter do
          curriculum_path: expand_from_workflow(curriculum_path),
          verifier_path: expand_from_workflow(verifier_path),
          state_path: expand_from_workflow(state_path),
+         trajectories_path: trajectories_path,
          solutions_path: solutions_path
        }}
     end
   end
 
-  defp optional_solutions_path(%{"solutions_path" => _} = provider) do
-    with {:ok, path} <- required_path(provider, "solutions_path"), do: {:ok, expand_from_workflow(path)}
+  defp optional_path(provider, key) when is_map_key(provider, key) do
+    with {:ok, path} <- required_path(provider, key), do: {:ok, expand_from_workflow(path)}
   end
 
-  defp optional_solutions_path(_provider), do: {:ok, nil}
+  defp optional_path(_provider, _key), do: {:ok, nil}
 
   defp required_path(provider, key) do
     case provider[key] do

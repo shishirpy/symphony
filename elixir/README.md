@@ -294,6 +294,42 @@ For older runs, reconstructed projects use today's fixture and may lack staged o
 changes. Export rejects potentially truncated diffs. Run `mix test test/symphony_elixir/curriculum_review_test.exs`
 to test capture, recovery and reset in a temporary directory.
 
+### Curriculum trajectories
+
+The example enables `tracker.provider.trajectories_path: ./trajectories`. After a run, open
+`examples/curriculum/trajectories/<run-id>/<task-id>/trajectory.json` for the ordered outcomes.
+Each `attempt-001/` style directory contains metadata, verifier results or an execution error,
+and any available project snapshot. Compare `changes.diff` against `initial/project/` and
+`incremental.diff` against the previous attempt (the initial project for attempt one).
+An empty patch records unchanged code. A missing baseline or Git failure can leave a patch
+unavailable. Check `patch_error.json` for diagnostics. Pre-attempt setup errors are separate
+`setup-*.json` files. An agent error alone says nothing about code correctness.
+
+The run ID survives restarts. Stop Symphony before `make curriculum-reset` to start a new run
+and keep prior trajectories. Existing review commands still read `solutions/`. Snapshots and
+errors may contain private data. Inspect them before sharing or using them for training.
+See the [trajectory plan](docs/curriculum-trajectories.md) for implementation scope and future work.
+
+Read one task trajectory in Elixir, including archived source code and check results.
+
+```elixir
+alias SymphonyElixir.Curriculum.Trajectory
+
+{:ok, history} = Trajectory.fetch("elixir-t1-001", root: "examples/curriculum/trajectories")
+history.task["instructions"]
+history.initial_files["lib/lookup.ex"]
+Enum.map(history.failed_attempts, &{&1.metadata["failure_type"], &1.error, &1.verification})
+history.successful_attempt
+```
+
+Omit `root:` inside the configured workflow. The default selects the latest recorded
+outcome for that task. Pass `run_id: history.run_id` for reproducible retrieval.
+Failures are chronological. The successful attempt is `nil` until a pass is archived.
+Each attempt includes `files`, `changes_diff`, `incremental_diff`, metadata and diagnostics.
+Missing evidence is `nil`. Files are keyed by relative path, with binary content encoded
+as Base64 and symlinks skipped. Treat archived code and diagnostics as untrusted data.
+The reader returns `{:error, :trajectory_not_found}` when the task has no trajectory.
+
 ### Linear adapter profile
 
 - Config: use `tracker.kind: linear` with `tracker.provider.endpoint` (default

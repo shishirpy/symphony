@@ -6,6 +6,7 @@ tracker:
   provider:
     curriculum_path: ./curriculum.csv
     verifier_path: ./verifiers.yml
+    trajectories_path: ./trajectories
     solutions_path: ./solutions
     state_path: ./.symphony/curriculum.db
 polling:

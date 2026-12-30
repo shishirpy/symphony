@@ -2,6 +2,7 @@ defmodule SymphonyElixir.Curriculum.Review do
   @moduledoc "Archives verified workspaces and reads curriculum results without starting the orchestrator."
 
   alias Exqlite.Sqlite3
+  alias SymphonyElixir.Curriculum.Snapshot
   alias SymphonyElixir.Curriculum.{Catalog, Task, Verifier}
 
   @spec archive(Path.t() | nil, Task.t(), Path.t(), Verifier.result()) :: :ok | {:error, term()}
@@ -13,13 +14,7 @@ defmodule SymphonyElixir.Curriculum.Review do
     end
 
     save(solutions, task, result.finished_at, result, fn tmp ->
-      copy_project(task.fixture, Path.join(tmp, "a"))
-      copy_project(workspace, Path.join(tmp, "b"))
-      {diff, code} = System.cmd("git", ~w(diff --no-index --no-prefix --binary a b), cd: tmp)
-      unless code in [0, 1], do: raise("git diff failed with status #{code}")
-      File.rm_rf!(Path.join(tmp, "a"))
-      File.rename!(Path.join(tmp, "b"), Path.join(tmp, "project"))
-      File.write!(Path.join(tmp, "changes.diff"), diff)
+      Snapshot.capture(tmp, workspace, task.fixture, nil)
     end)
   rescue
     error -> {:error, {:archive_failed, Exception.message(error)}}
@@ -45,16 +40,6 @@ defmodule SymphonyElixir.Curriculum.Review do
     end
 
     :ok
-  end
-
-  defp copy_project(source, target) do
-    File.mkdir!(target)
-
-    for name <- File.ls!(source), name not in ~w(.git _build deps .elixir_ls) do
-      from = Path.join(source, name)
-      to = Path.join(target, name)
-      if File.lstat!(from).type == :directory, do: copy_project(from, to), else: File.cp_r!(from, to)
-    end
   end
 
   @spec review(Path.t()) :: :ok
@@ -125,7 +110,7 @@ defmodule SymphonyElixir.Curriculum.Review do
     patch = Path.join(tmp, "changes.diff")
     File.write!(patch, binary_part(summary, start, byte_size(summary) - start))
     project = Path.join(tmp, "project")
-    copy_project(task.fixture, project)
+    Snapshot.copy_project(task.fixture, project)
     # Prevent Git from silently skipping paths inside the outer checkout.
     opts = [cd: project, env: [{"GIT_CEILING_DIRECTORIES", tmp}], stderr_to_stdout: true]
     {output, code} = System.cmd("git", ["apply", "--no-index", patch], opts)

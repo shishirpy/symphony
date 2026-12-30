@@ -73,11 +73,38 @@ All tasks use the `elixir_basic` verifier profile, which requires formatting, wa
 
 The example enables `tracker.provider.solutions_path: ./solutions` in `elixir/examples/curriculum/WORKFLOW.md`. Relative paths resolve from the workflow directory. Omit this setting to disable automatic archives. In `elixir/lib/symphony_elixir/curriculum/adapter.ex`, `Adapter.finish_attempt/3` calls `Review.archive/4` after verification and before `Store.finish_attempt/3`. Archive errors propagate to the runner's abort path and can consume a retry even if all checks passed.
 
-For both passed and failed checks, `elixir/lib/symphony_elixir/curriculum/review.ex` saves `project/`, `changes.diff` and `verification.json` under `<solutions_path>/<task>/<finish-time>/`. It compares the copied workspace with the fixture, including staged and new files, excluding `.git`, `_build`, `deps` and `.elixir_ls`. Agent errors before verification produce no snapshot.
+For both passed and failed checks, `elixir/lib/symphony_elixir/curriculum/review.ex` saves `project/`, `changes.diff` and `verification.json` under `<solutions_path>/<task>/<finish-time>/`. It compares the copied workspace with the fixture, including staged and new files, excluding `.git`, `_build`, `deps` and `.elixir_ls`. Agent errors before verification produce no solution archive. See the separate trajectory records below.
 
 From `elixir/`, use `mix curriculum.status` for current SQLite state and `mix curriculum.review` for archived feedback and diffs. Stop Symphony before `mix curriculum.reset`, which moves the runtime directory to `.symphony-backup-<timestamp>/` and leaves solutions intact. These Mix tasks target the checked-in example layout under `examples/curriculum/` (`elixir/lib/mix/tasks/curriculum.*.ex`). The corresponding Make targets use a hyphen, as in `make curriculum-review` (`elixir/Makefile`).
 
 For earlier runs, use `mix curriculum.export` before resetting. It reconstructs missing snapshots from current fixtures and stored patches, marking them with `RECONSTRUCTED.txt`. Recovery is limited because `Curriculum.Store.workspace_diff/1` stores at most 20,000 characters of Git status and unstaged diff, omitting staged and untracked file contents.
+
+## Per-task trajectories
+
+The example enables `tracker.provider.trajectories_path: ./trajectories` relative to `WORKFLOW.md`. Omit it to disable capture independently of `solutions_path`. The singleton `curriculum_run` row identifies one run across restarts. Resetting the example moves the database aside, so the next database gets a new run ID while existing trajectories remain on disk. The review commands still target solution archives.
+
+Under `<trajectories_path>/<run-id>/<task-id>/`, `task.json` preserves instructions and `initial/project/` preserves the starting fixture. `trajectory.json` indexes attempts in numerical order. Each numbered directory (`attempt-001/`, `attempt-002/`, …) contains the following evidence.
+
+- `metadata.json` with IDs, timing, outcome, evidence availability and failure classification.
+- `verification.json` for a verifier result or `error.json` for an execution error. An agent error does not establish that the code failed tests.
+- When code is available, `project/` and a cumulative `changes.diff` against the initial fixture. `incremental.diff` compares against the previous attempt's project, or the initial project for attempt one. An empty patch means unchanged files. A missing previous snapshot prevents incremental comparison.
+
+Workspace setup failures precede attempt allocation and can produce `setup-*.json` without consuming a numbered attempt. A failed `before_run` hook aborts an already allocated attempt. The orchestrator can report an unfinished worker exit when it has a workspace path (`elixir/lib/symphony_elixir/agent_runner.ex`, `elixir/lib/symphony_elixir/orchestrator.ex`). Tests in `elixir/test/symphony_elixir/curriculum_trajectory_test.exs` exercise interrupted attempts, unchanged patches, retry exhaustion and patch application after cleanup.
+
+`Curriculum.Trajectory` publishes attempt directories before SQLite finalization. A capture error during finalization is logged and recorded as `capture_error`. On a later attempt start, recovery can close a still-running record as interrupted, subject to the retry budget. `Curriculum.FailureClassifier` uses the first failed required check or execution error patterns to assign a category and type. Treat these as diagnostic hints. See `elixir/lib/symphony_elixir/curriculum/{adapter,trajectory,snapshot,failure_classifier,store}.ex`. The later phases in `elixir/docs/curriculum-trajectories.md` describe proposed event capture, comparison commands, dataset exports and analysis.
+
+### Reading an archived trajectory
+
+`SymphonyElixir.Curriculum.Trajectory.fetch/2` reads the configured archive directly from disk. To inspect an offline copy from `elixir/` without starting a workflow or connecting to SQLite, pass the directory containing the run directories.
+
+```elixir
+alias SymphonyElixir.Curriculum.Trajectory
+root = "examples/curriculum/trajectories"
+{:ok, history} = Trajectory.fetch("elixir-t1-001", root: root)
+Trajectory.fetch("elixir-t1-001", root: root, run_id: history.run_id)
+```
+
+By default, the reader selects the run with the latest recorded attempt or setup error for that task. Run IDs are random. Pass `run_id:` for reproducible selection across resets. The result includes the initial files, task, manifest, setup errors, ordered failed attempts and the last successful attempt (or `nil`). Each attempt exposes metadata, files by relative path, patches and available diagnostics. Missing artifacts return `nil`, while an unchanged patch is an empty string. The reader skips symlinks in projects and wraps non-UTF-8 file contents in a Base64 map. Disabled capture without an explicit root returns `{:error, :trajectories_disabled}`. A missing trajectory returns `{:error, :trajectory_not_found}` (see `elixir/lib/symphony_elixir/curriculum/trajectory/reader.ex`).
 
 ## Attempt lifecycle and completion
 
@@ -93,10 +120,11 @@ Therefore a Codex turn ending normally does not by itself complete the curriculu
 
 ## SQLite state model
 
-The store lazily opens the configured `state_path`, enables foreign keys and WAL mode, and creates three durable tables:
+The store lazily opens the configured `state_path`, enables foreign keys and WAL mode, and creates four durable tables:
 
 | Table | Role |
 | --- | --- |
+| `curriculum_run` | Persistent run identifier for this database. |
 | `curriculum_tasks` | Catalog fingerprint, prerequisite metadata, status, attempt count, best score, and timestamps. |
 | `curriculum_attempts` | One running/completed/error record per attempt with workspace and verifier result. |
 | `curriculum_experiences` | Passed or failed-verification evidence, including topic/tags, verifier feedback, score, and Git diff summary. |

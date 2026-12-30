@@ -30,7 +30,7 @@ defmodule SymphonyElixir.Tracker do
               :ok | {:error, term()}
   @callback start_attempt(Issue.t(), Path.t()) :: :ok | {:error, term()}
   @callback finish_attempt(Issue.t(), Path.t(), term()) :: :ok | {:error, term()}
-  @callback abort_attempt(Issue.t(), Path.t(), term()) :: :ok | {:error, term()}
+  @callback abort_attempt(Issue.t(), Path.t() | nil, term()) :: :ok | {:error, term()}
   @callback prompt_context(Issue.t()) :: String.t() | nil
 
   @optional_callbacks agent_tool_specs: 0,
@@ -68,7 +68,7 @@ defmodule SymphonyElixir.Tracker do
     call_optional(:finish_attempt, [issue, workspace, result], :ok)
   end
 
-  @spec abort_attempt(Issue.t(), Path.t(), term()) :: :ok | {:error, term()}
+  @spec abort_attempt(Issue.t(), Path.t() | nil, term()) :: :ok | {:error, term()}
   def abort_attempt(issue, workspace, reason) do
     call_optional(:abort_attempt, [issue, workspace, reason], :ok)
   end
