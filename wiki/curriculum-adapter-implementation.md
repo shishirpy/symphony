@@ -2,7 +2,7 @@
 
 This page explains the shipped CSV-backed curriculum workflow, including its validation, execution lifecycle, persistence, verification, and current learning boundary.
 
-Last verified: 2026-12-30
+Last verified: 2026-12-31
 
 ## Implemented architecture
 
@@ -43,7 +43,9 @@ Profile structure is validated during adapter configuration, while each referenc
 
 ## Runnable tier-one example
 
-`elixir/examples/curriculum/` is the canonical end-to-end curriculum example. Its four Mix fixtures form a prerequisite chain covering lookup boundary handling, recursive list mapping, validated `with` parsing, and cursor pagination with `Stream.resource/3`. Only `elixir-t1-001` is initially ready; each passing verifier result unlocks the next task (`elixir/examples/curriculum/curriculum.csv`, `elixir/examples/curriculum/fixtures/`).
+`elixir/examples/curriculum/` is the canonical end-to-end curriculum example. Its seven independent Mix fixtures form one prerequisite chain. Tasks `elixir-t1-001` through `elixir-t1-004` cover lookup boundaries, recursive list mapping, validated `with` parsing, and lazy cursor pagination. Tasks `elixir-t1-005` through `elixir-t1-007` cover validated struct construction, a typed behaviour with an in-memory adapter, and deterministic aggregation. Each workspace is copied from that task's own fixture (`elixir/examples/curriculum/curriculum.csv`, `elixir/examples/curriculum/fixtures/`, `Curriculum.Adapter.prepare_workspace/4`).
+
+Only `elixir-t1-001` is ready in a fresh run. If an existing run has already passed `elixir-t1-004`, catalog synchronization makes `elixir-t1-005` ready using the stored pass. The next two tasks unlock in order as their prerequisites pass (`Curriculum.Store.sync_tasks/1` and `update_readiness/4` in `elixir/lib/symphony_elixir/curriculum/store.ex`).
 
 Run the example from a source checkout under `elixir/` with the Mix launcher:
 

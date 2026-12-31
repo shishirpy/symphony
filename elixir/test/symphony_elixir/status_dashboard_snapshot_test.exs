@@ -85,6 +85,32 @@ defmodule SymphonyElixir.StatusDashboardSnapshotTest do
     Snapshot.assert_dashboard_snapshot!("super_busy", render_snapshot(snapshot_data, 1_842.7))
   end
 
+  test "running table fits the longest ID and keeps the columns aligned" do
+    long_id = "elixir-t1-007"
+
+    snapshot_data =
+      {:ok,
+       %{
+         running: [running_entry(%{identifier: "MT-101"}), running_entry(%{identifier: long_id})],
+         retrying: [],
+         codex_totals: %{},
+         rate_limits: nil
+       }}
+
+    lines = snapshot_data |> render_snapshot(0.0) |> Snapshot.strip_ansi() |> String.split("\n")
+
+    [header, separator, short_row, long_row] =
+      Enum.filter(lines, &String.starts_with?(&1, ["│   ID", "│   ─", "│ ● "]))
+
+    stage_column = String.length("│ ● " <> long_id <> " ")
+    assert String.slice(header, stage_column, 5) == "STAGE"
+    assert String.slice(short_row, stage_column, 7) == "running"
+    assert String.slice(long_row, stage_column, 7) == "running"
+    assert String.starts_with?(long_row, "│ ● " <> long_id <> " ")
+
+    assert Enum.all?([header, separator, short_row, long_row], &(String.length(&1) == @terminal_columns))
+  end
+
   test "snapshot fixture: backoff queue pressure" do
     snapshot_data =
       {:ok,

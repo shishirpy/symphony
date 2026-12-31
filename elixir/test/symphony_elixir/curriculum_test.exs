@@ -1,7 +1,7 @@
 defmodule SymphonyElixir.CurriculumTest do
   use SymphonyElixir.TestSupport
 
-  alias SymphonyElixir.Curriculum.{Adapter, Catalog, Verifier}
+  alias SymphonyElixir.Curriculum.{Adapter, Catalog, Store, Verifier}
 
   test "checked-in tier-one curriculum is a runnable prerequisite chain" do
     example_root = Path.expand("../../examples/curriculum", __DIR__)
@@ -9,13 +9,17 @@ defmodule SymphonyElixir.CurriculumTest do
     verifier_path = Path.join(example_root, "verifiers.yml")
 
     assert {:ok, tasks} = Catalog.load(curriculum_path)
-    assert Enum.map(tasks, & &1.id) == ~w(elixir-t1-001 elixir-t1-002 elixir-t1-003 elixir-t1-004)
+
+    ids =
+      ~w(elixir-t1-001 elixir-t1-002 elixir-t1-003 elixir-t1-004 elixir-t1-005 elixir-t1-006 elixir-t1-007)
+
+    assert Enum.map(tasks, & &1.id) == ids
     assert Enum.all?(tasks, &(&1.difficulty == :beginner))
-    assert Enum.all?(tasks, &File.dir?(&1.fixture))
+    assert Enum.all?(tasks, & &1.enabled)
+    assert Enum.all?(tasks, &File.regular?(Path.join(&1.fixture, "mix.exs")))
     assert Enum.all?(tasks, &(&1.verifier == "elixir_basic"))
 
-    assert Enum.map(tasks, & &1.prerequisites) ==
-             [[], ["elixir-t1-001"], ["elixir-t1-002"], ["elixir-t1-003"]]
+    assert Enum.map(tasks, & &1.prerequisites) == [[] | Enum.map(Enum.drop(ids, -1), &[&1])]
 
     assert :ok = Verifier.validate_profile(verifier_path, "elixir_basic")
     {:ok, profiles} = YamlElixir.read_from_file(verifier_path)
@@ -29,6 +33,46 @@ defmodule SymphonyElixir.CurriculumTest do
              ~w(mix test),
              ~w(mix dialyzer --format short)
            ]
+  end
+
+  test "existing tier-one progress unlocks the first new exercise" do
+    root = Path.dirname(Workflow.workflow_file_path())
+    example_root = Path.expand("../../examples/curriculum", __DIR__)
+    curriculum_path = Path.join(example_root, "curriculum.csv")
+
+    write_workflow_file!(Workflow.workflow_file_path(),
+      tracker_kind: "curriculum",
+      tracker_provider: %{
+        curriculum_path: curriculum_path,
+        verifier_path: Path.join(example_root, "verifiers.yml"),
+        state_path: ".symphony/curriculum.db"
+      },
+      tracker_active_states: ["ready", "in_progress"],
+      tracker_terminal_states: ["passed", "needs_review", "disabled"],
+      workspace_root: Path.join(root, "workspaces")
+    )
+
+    assert {:ok, tasks} = Catalog.load(curriculum_path)
+    original_tasks = Enum.take(tasks, 4)
+    assert :ok = Store.sync_tasks(original_tasks)
+
+    for task <- original_tasks do
+      assert {:ok, _attempt_id} = Store.start_attempt(task, root)
+
+      assert :ok =
+               Store.finish_attempt(task, root, %{
+                 finished_at: DateTime.utc_now() |> DateTime.to_iso8601(),
+                 passed: true,
+                 score: 1.0,
+                 feedback: nil
+               })
+    end
+
+    assert {:ok, [%{id: "elixir-t1-005", dispatchable: true}]} =
+             Adapter.fetch_issues_by_states(["ready"])
+
+    assert {:ok, locked} = Adapter.fetch_issues_by_states(["locked"])
+    assert Enum.map(locked, & &1.id) == ["elixir-t1-006", "elixir-t1-007"]
   end
 
   test "curriculum adapter unlocks prerequisites and recalls verified successful experience" do

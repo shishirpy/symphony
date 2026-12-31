@@ -15,7 +15,7 @@ defmodule SymphonyElixir.StatusDashboard do
   @throughput_graph_window_ms 10 * 60 * 1000
   @throughput_graph_columns 24
   @sparkline_blocks ["▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"]
-  @running_id_width 8
+  @running_id_min_width 8
   @running_stage_width 14
   @running_pid_width 8
   @running_age_width 12
@@ -342,8 +342,8 @@ defmodule SymphonyElixir.StatusDashboard do
         codex_seconds_running = Map.get(codex_totals, :seconds_running, 0)
         agent_count = length(running)
         max_agents = Config.settings!().agent.max_concurrent_agents
-        running_event_width = running_event_width(terminal_columns_override)
-        running_rows = format_running_rows(running, running_event_width)
+        running_widths = running_table_widths(running, terminal_columns_override)
+        running_rows = format_running_rows(running, running_widths)
         running_to_backoff_spacer = if(running == [], do: [], else: ["│"])
         backoff_rows = format_retry_rows(retrying)
 
@@ -367,8 +367,8 @@ defmodule SymphonyElixir.StatusDashboard do
            project_refresh_line,
            colorize("├─ Running", @ansi_bold),
            "│",
-           running_table_header_row(running_event_width),
-           running_table_separator_row(running_event_width)
+           running_table_header_row(running_widths),
+           running_table_separator_row(running_widths)
          ] ++
            running_rows ++
            running_to_backoff_spacer ++
@@ -574,7 +574,7 @@ defmodule SymphonyElixir.StatusDashboard do
     end
   end
 
-  defp format_running_rows(running, running_event_width) do
+  defp format_running_rows(running, widths) do
     if running == [] do
       [
         "│  " <> colorize("No active agents", @ansi_gray),
@@ -583,13 +583,13 @@ defmodule SymphonyElixir.StatusDashboard do
     else
       running
       |> Enum.sort_by(& &1.identifier)
-      |> Enum.map(&format_running_summary(&1, running_event_width))
+      |> Enum.map(&format_running_summary(&1, widths))
     end
   end
 
   # credo:disable-for-next-line
-  defp format_running_summary(running_entry, running_event_width) do
-    issue = format_cell(running_entry.identifier || "unknown", @running_id_width)
+  defp format_running_summary(running_entry, widths) do
+    issue = format_cell(running_entry.identifier || "unknown", widths.id)
     state = running_entry.state || "unknown"
     state_display = format_cell(to_string(state), @running_stage_width)
     session = running_entry.session_id |> compact_session_id() |> format_cell(@running_session_width)
@@ -599,7 +599,7 @@ defmodule SymphonyElixir.StatusDashboard do
     turn_count = Map.get(running_entry, :turn_count, 0)
     age = format_cell(format_runtime_and_turns(runtime_seconds, turn_count), @running_age_width)
     event = running_entry.last_codex_event || "none"
-    event_label = format_cell(summarize_message(running_entry.last_codex_message), running_event_width)
+    event_label = format_cell(summarize_message(running_entry.last_codex_message), widths.event)
 
     tokens = format_count(total_tokens) |> format_cell(@running_tokens_width, :right)
 
@@ -635,8 +635,9 @@ defmodule SymphonyElixir.StatusDashboard do
 
   @doc false
   @spec format_running_summary_for_test(map(), integer() | nil) :: String.t()
-  def format_running_summary_for_test(running_entry, terminal_columns \\ nil),
-    do: format_running_summary(running_entry, running_event_width(terminal_columns))
+  def format_running_summary_for_test(running_entry, terminal_columns \\ nil) do
+    format_running_summary(running_entry, running_table_widths([running_entry], terminal_columns))
+  end
 
   @doc false
   @spec format_tps_for_test(number()) :: String.t()
@@ -737,46 +738,43 @@ defmodule SymphonyElixir.StatusDashboard do
 
   defp format_count(value), do: to_string(value)
 
-  defp running_table_header_row(running_event_width) do
+  defp running_table_header_row(widths) do
     header =
       [
-        format_cell("ID", @running_id_width),
+        format_cell("ID", widths.id),
         format_cell("STAGE", @running_stage_width),
         format_cell("PID", @running_pid_width),
         format_cell("AGE / TURN", @running_age_width),
         format_cell("TOKENS", @running_tokens_width),
         format_cell("SESSION", @running_session_width),
-        format_cell("EVENT", running_event_width)
+        format_cell("EVENT", widths.event)
       ]
       |> Enum.join(" ")
 
     "│   " <> colorize(header, @ansi_gray)
   end
 
-  defp running_table_separator_row(running_event_width) do
-    separator_width =
-      @running_id_width +
-        @running_stage_width +
-        @running_pid_width +
-        @running_age_width +
-        @running_tokens_width +
-        @running_session_width +
-        running_event_width + 6
+  defp running_table_separator_row(widths) do
+    separator_width = fixed_running_width(widths.id) + widths.event + 6
 
     "│   " <> colorize(String.duplicate("─", separator_width), @ansi_gray)
   end
 
-  defp running_event_width(terminal_columns) do
-    terminal_columns = terminal_columns || terminal_columns()
+  defp running_table_widths(running, terminal_columns) do
+    id_width =
+      Enum.reduce(running, @running_id_min_width, fn entry, width ->
+        max(width, byte_size(to_string(entry.identifier)))
+      end)
 
-    max(
-      @running_event_min_width,
-      terminal_columns - fixed_running_width() - @running_row_chrome_width
-    )
+    occupied_columns = fixed_running_width(id_width) + @running_row_chrome_width
+    terminal_columns = terminal_columns || terminal_columns(occupied_columns + @running_event_default_width)
+    event_width = max(@running_event_min_width, terminal_columns - occupied_columns)
+
+    %{id: id_width, event: event_width}
   end
 
-  defp fixed_running_width do
-    @running_id_width +
+  defp fixed_running_width(id_width) do
+    id_width +
       @running_stage_width +
       @running_pid_width +
       @running_age_width +
@@ -784,20 +782,20 @@ defmodule SymphonyElixir.StatusDashboard do
       @running_session_width
   end
 
-  defp terminal_columns do
+  defp terminal_columns(default_columns) do
     case :io.columns() do
       {:ok, columns} when is_integer(columns) and columns > 0 ->
         columns
 
       _ ->
-        terminal_columns_from_env()
+        terminal_columns_from_env(default_columns)
     end
   end
 
-  defp terminal_columns_from_env do
+  defp terminal_columns_from_env(default_columns) do
     case System.get_env("COLUMNS") do
       nil ->
-        fixed_running_width() + @running_row_chrome_width + @running_event_default_width
+        default_columns
 
       value ->
         case Integer.parse(String.trim(value)) do

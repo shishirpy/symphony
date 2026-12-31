@@ -279,9 +279,13 @@ attempts are stored as experiences. The latest failure for the same task and rec
 matching topics or tags are added to later prompts. This provides verifier-grounded retry feedback
 and experience recall; automatic cross-task insight extraction is not yet implemented.
 
-The checked-in example under `examples/curriculum/` contains four sequential T1 Elixir exercises
-covering map boundaries, recursion, `with`-based validation, and lazy cursor streams. From the
-`elixir/` directory, start the runnable example with:
+The checked-in example under `examples/curriculum/` contains seven sequential T1 Elixir exercises.
+The track starts with map boundaries, recursion, `with`-based validation, and lazy cursor streams.
+It continues with validated structs, behaviours, and deterministic aggregation. The
+[agent curriculum](examples/curriculum/README.md) lists each exercise, the proposed follow-on
+tracks, and how to measure whether skills transfer to new tasks.
+
+From the `elixir/` directory, start the runnable example with:
 
 ```bash
 mix compile
